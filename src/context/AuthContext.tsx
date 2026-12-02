@@ -1,33 +1,20 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import api from "../api/client";
+import { AuthContext, isAdministrativeRole, type User } from "./auth";
 
-type User = {
-  id: number;
-  name: string;
-  email: string;
-  is_admin?: boolean;
-};
-
-type AuthContextType = {
-  user: User | null;
-  loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-};
-
-const AuthContext = createContext<AuthContextType | null>(null);
-
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const AuthProvider: React.FC<{
+  children: React.ReactNode;
+}> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  // При зареждане на приложението – ако има token, зареждаме /me
+  const [loading, setLoading] = useState(() =>
+    Boolean(localStorage.getItem("token")),
+  );
+
   useEffect(() => {
     const token = localStorage.getItem("token");
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+
+    if (!token) return;
 
     api
       .get<User>("/me")
@@ -40,7 +27,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = async (email: string, password: string) => {
-    const res = await api.post<{ user: User; token: string }>("/login", {
+    const res = await api.post<{
+      user: User;
+      token: string;
+    }>("/login", {
       email,
       password,
     });
@@ -52,22 +42,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     try {
       await api.post("/logout");
-    } catch (_) {
-      // игнорираме грешката
+    } catch {
+      // игнор
     }
+
     localStorage.removeItem("token");
     setUser(null);
   };
 
+  const isAdmin = isAdministrativeRole(user?.role);
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, isAdmin, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
-};
-
-export const useAuth = () => {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
-  return ctx;
 };

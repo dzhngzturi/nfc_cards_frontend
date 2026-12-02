@@ -1,7 +1,11 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "http://127.0.0.1:8000/api", // ако смениш порта или домейна, оправяш тук
+  baseURL: import.meta.env.VITE_API_BASE_URL, // ако смениш порта или домейна, оправяш тук
+    withCredentials: false,
+    headers: {
+    Accept: "application/json",
+  },
 });
 
 // Слагаме Bearer token, ако има такъв

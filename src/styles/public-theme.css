@@ -1,0 +1,26 @@
+/* NFC Cards public website design tokens. Scope prevents dashboard changes. */
+.nfc-public {
+  --nfc-bg: #ffffff;
+  --nfc-surface: #f6f7f9;
+  --nfc-ink: #101114;
+  --nfc-muted: #656a73;
+  --nfc-accent: #151515;
+  --nfc-border: #e9ebef;
+  --nfc-radius-card: 22px;
+  --nfc-radius-button: 999px;
+  color: var(--nfc-ink);
+  background: var(--nfc-bg);
+  font-family: "Red Hat Text", system-ui, sans-serif;
+}
+.nfc-public .nfc-heading {
+  font-family: "Red Hat Display", system-ui, sans-serif;
+}
+.nfc-public .nfc-container {
+  width: min(100% - 40px, 1320px);
+  margin-inline: auto;
+}
+@media (min-width: 1024px) {
+  .nfc-public .nfc-container {
+    width: min(100% - 64px, 1320px);
+  }
+}

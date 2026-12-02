@@ -1,0 +1,26 @@
+import { isAxiosError } from "axios";
+
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (isAxiosError(error)) {
+    const data: unknown = error.response?.data;
+    const message: unknown = typeof data === "string" ? data : error.response?.data?.message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return fallback;
+}
+
+// Prefer Laravel field validation errors in catalog forms.
+export function getApiValidationErrorMessage(error: unknown, fallback: string): string {
+  if (isAxiosError(error)) {
+    const errors: unknown = error.response?.data?.errors;
+    if (errors && typeof errors === "object") {
+      for (const messages of Object.values(errors)) {
+        if (Array.isArray(messages)) {
+          const first = messages.find((message: unknown) => typeof message === "string" && message.trim());
+          if (typeof first === "string") return first;
+        }
+      }
+    }
+  }
+  return getApiErrorMessage(error, fallback);
+}

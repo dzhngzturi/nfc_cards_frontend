@@ -1,0 +1,372 @@
+import AdminTableState from "../components/admin/AdminTableState";
+// src/pages/AdminUsersPage.tsx
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  getAdminUsers,
+  createAdminUser,
+  deleteAdminUser,
+  type AdminUser,
+} from "../api/adminUsers";
+import ConfirmModal from "../components/ui/ConfirmModal";
+import SimpleSelect from "../components/SimpleSelect";
+import { isAdministrativeRole, type Role } from "../context/auth";
+import { AdminStatCards } from "../components/admin/AdminListControls";
+import { formatDate } from "../utils/formatDate";
+import { RefreshCw, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+
+const inputClass =
+  "w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-100";
+const labelClass = "mb-1.5 block text-xs font-medium text-zinc-600";
+const secondaryButton =
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50";
+
+const AdminUsersPage: React.FC = () => {
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<Role>("user");
+  const [search, setSearch] = useState("");
+
+  const loadUsers = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setUsers(await getAdminUsers());
+    } catch (err) {
+      console.error(err);
+      setError("Грешка при зареждане на потребителите.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadUsers();
+  }, [loadUsers]);
+
+  const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    if (!newName.trim() || !newEmail.trim() || !newPassword.trim()) {
+      setError("Име, имейл и парола са задължителни.");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      await createAdminUser({
+        name: newName.trim(),
+        email: newEmail.trim(),
+        password: newPassword,
+        role: newRole,
+      });
+      setNewName("");
+      setNewEmail("");
+      setNewPassword("");
+      setNewRole("user");
+      await loadUsers();
+      setSuccess("Потребителят е създаден успешно.");
+    } catch (err) {
+      console.error(err);
+      setError(
+        "Грешка при създаване на потребителя. Проверете въведените данни.",
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDelete = async (user: AdminUser) => {
+    if (deletingId !== null) return;
+    setError("");
+    setSuccess("");
+    setDeletingId(user.id);
+    try {
+      await deleteAdminUser(user.id);
+      setUsers((current) => current.filter((item) => item.id !== user.id));
+      setSuccess("Потребителят е изтрит успешно.");
+    } catch (err) {
+      console.error(err);
+      setError("Грешка при изтриване на потребителя.");
+    } finally {
+      setDeletingId(null);
+      setPendingDelete(null);
+    }
+  };
+
+  const filteredUsers = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase("bg-BG");
+    if (!query) return users;
+    return users.filter((user) =>
+      `${user.name} ${user.email}`.toLocaleLowerCase("bg-BG").includes(query),
+    );
+  }, [users, search]);
+
+  const adminCount = users.filter((user) =>
+    isAdministrativeRole(user.role),
+  ).length;
+
+  return (
+    <div className="min-h-[calc(100vh-80px)] bg-[#fafaf9] px-4 py-8 text-zinc-900 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="mb-2 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
+              <ShieldCheck size={15} /> Администрация
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              Потребители
+            </h1>
+            <p className="mt-1 text-sm text-zinc-500">
+              Управление на потребителите и достъпа до NFC Cards.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadUsers()}
+            disabled={loading}
+            className={secondaryButton}
+          >
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />{" "}
+            Обнови
+          </button>
+        </header>
+
+        <AdminStatCards
+          items={[
+            {
+              label: "Общо потребители",
+              value: loading ? undefined : users.length,
+            },
+            {
+              label: "Администратори",
+              value: loading ? undefined : adminCount,
+            },
+            {
+              label: "Потребители",
+              value: loading ? undefined : users.length - adminCount,
+            },
+          ]}
+        />
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            {error}
+          </div>
+        )}
+        {success && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          >
+            {success}
+          </div>
+        )}
+
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-5 flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-100">
+              <UserPlus size={18} />
+            </span>
+            <div>
+              <h2 className="text-base font-semibold">Добави нов потребител</h2>
+              <p className="text-xs text-zinc-500">
+                Създай профил и избери роля за достъп.
+              </p>
+            </div>
+          </div>
+          <form
+            onSubmit={handleCreate}
+            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5"
+          >
+            <div>
+              <label htmlFor="new-user-name" className={labelClass}>
+                Име
+              </label>
+              <input
+                id="new-user-name"
+                className={inputClass}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Иван Петров"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="new-user-email" className={labelClass}>
+                Имейл
+              </label>
+              <input
+                id="new-user-email"
+                className={inputClass}
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                type="email"
+                placeholder="ivan@example.com"
+                autoComplete="off"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="new-user-password" className={labelClass}>
+                Парола
+              </label>
+              <input
+                id="new-user-password"
+                className={inputClass}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                type="password"
+                placeholder="Въведи парола"
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="new-user-role" className={labelClass}>
+                Роля
+              </label>
+              <SimpleSelect<Role>
+                id="new-user-role"
+                value={newRole}
+                onChange={setNewRole}
+                options={[{ value: "user", label: "Потребител" }]}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={creating}
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <UserPlus size={16} /> {creating ? "Създаване..." : "Добави"}
+            </button>
+          </form>
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+          <div className="flex flex-col justify-between gap-4 border-b border-zinc-100 p-5 sm:flex-row sm:items-center sm:p-6">
+            <div>
+              <h2 className="text-base font-semibold">Всички потребители</h2>
+              <p className="mt-1 text-xs text-zinc-500">
+                Показани {filteredUsers.length} от {users.length}
+              </p>
+            </div>
+            <div className="relative w-full sm:w-80">
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+              />
+              <input
+                aria-label="Търси потребители"
+                className={`${inputClass} pl-9`}
+                placeholder="Търси по име или имейл..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="min-w-[680px] w-full text-left text-sm">
+              <thead className="bg-zinc-50 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                <tr>
+                  <th className="px-5 py-3.5 font-medium">Потребител</th>
+                  <th className="px-5 py-3.5 font-medium">Роля</th>
+                  <th className="px-5 py-3.5 font-medium">Създаден</th>
+                  <th className="px-5 py-3.5 text-right font-medium">
+                    Действия
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {loading ? (
+                  <AdminTableState colSpan={4}>
+                      Зареждане на потребителите...
+                    </AdminTableState>
+                ) : filteredUsers.length === 0 ? (
+                  <AdminTableState colSpan={4}>
+                      Няма намерени потребители.
+                    </AdminTableState>
+                ) : (
+                  filteredUsers.map((user) => (
+                    <tr
+                      key={user.id}
+                      className="transition hover:bg-zinc-50/70"
+                    >
+                      <td className="px-5 py-4">
+                        <div className="font-medium text-zinc-900">
+                          {user.name}
+                        </div>
+                        <div className="mt-0.5 text-xs text-zinc-500">
+                          {user.email}
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${isAdministrativeRole(user.role) ? "border-zinc-300 bg-zinc-100 text-zinc-900" : "border-zinc-200 bg-white text-zinc-600"}`}
+                        >
+                          {user.role === "super_admin"
+                            ? "Супер администратор"
+                            : isAdministrativeRole(user.role)
+                              ? "Администратор"
+                              : "Потребител"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-500">
+                        {formatDate(user.created_at, true)}
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <button
+                          type="button"
+                          disabled={
+                            deletingId !== null ||
+                            isAdministrativeRole(user.role)
+                          }
+                          onClick={() => setPendingDelete(user)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Trash2 size={14} />{" "}
+                          {deletingId === user.id ? "Изтриване..." : "Изтрий"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title="Изтриване на потребител"
+        description={
+          pendingDelete
+            ? `Сигурни ли сте, че искате да изтриете ${pendingDelete.name} (${pendingDelete.email})?`
+            : undefined
+        }
+        confirmText="Изтрий"
+        danger
+        loading={deletingId !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) void handleDelete(pendingDelete);
+        }}
+      />
+    </div>
+  );
+};
+
+export default AdminUsersPage;

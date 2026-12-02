@@ -1,0 +1,24 @@
+import api from "./client";
+import type { Role } from "../context/auth";
+
+export type AdminUser = {
+  id: number;
+  name: string;
+  email: string;
+  role: Role;
+  created_at: string | null;
+};
+
+export async function getAdminUsers(): Promise<AdminUser[]> {
+  const { data } = await api.get<{ users: AdminUser[] }>("/admin/users");
+  if (!Array.isArray(data.users)) throw new Error("Непознат формат на отговора за потребителите.");
+  return data.users;
+}
+
+export async function createAdminUser(payload: { name: string; email: string; password: string; role: Role }) {
+  await api.post("/admin/users", payload);
+}
+
+export async function deleteAdminUser(id: number) {
+  await api.delete(`/admin/users/${id}`);
+}
