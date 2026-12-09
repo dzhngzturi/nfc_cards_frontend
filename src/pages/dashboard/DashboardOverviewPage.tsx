@@ -59,10 +59,14 @@ const DashboardOverviewPage: React.FC = () => {
   const [error, setError] = React.useState<string | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
 
-  React.useEffect(() => {
-    let alive = true;
+  const refresh = () => {
     setLoading(true);
     setError(null);
+    setRefreshKey((v) => v + 1);
+  };
+
+  React.useEffect(() => {
+    let alive = true;
     fetchDashboardOverview(days)
       .then((result: Overview) => {
         if (!alive) return;
@@ -180,7 +184,13 @@ const DashboardOverviewPage: React.FC = () => {
               aria-label="Период"
               className="w-full cursor-pointer bg-transparent font-medium text-zinc-950 outline-none"
               value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                if (next === days) return;
+                setLoading(true);
+                setError(null);
+                setDays(next);
+              }}
             >
               <option className="bg-white text-zinc-900" value={0}>
                 Днес
@@ -200,7 +210,7 @@ const DashboardOverviewPage: React.FC = () => {
             type="button"
             aria-label="Обнови статистиките"
             title="Обнови"
-            onClick={() => setRefreshKey((v) => v + 1)}
+            onClick={refresh}
             disabled={loading}
             className="rounded-xl border border-zinc-200 bg-white p-3 text-zinc-700 transition hover:border-zinc-400 hover:text-zinc-950 disabled:opacity-50"
           >
@@ -220,7 +230,7 @@ const DashboardOverviewPage: React.FC = () => {
           <button
             type="button"
             className="font-semibold underline"
-            onClick={() => setRefreshKey((v) => v + 1)}
+            onClick={refresh}
           >
             Опитай отново
           </button>

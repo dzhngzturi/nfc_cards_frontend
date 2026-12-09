@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { getPublicSections, type SiteSection } from "../../api/siteContent";
 import { Link } from "react-router-dom";
+import PageLoader from "../../components/PageLoader";
+import { resolveAssetUrl } from "../../utils/assetUrl";
+import { formatEURFromCents } from "../../utils/formatPrice";
 import { fetchProductsByCategorySlug, type Product } from "../../api/products";
 import {
   ArrowDown,
@@ -61,6 +64,7 @@ const Stars = ({ size = 19 }: { size?: number }) => (
 
 const QrReviewPage: React.FC = () => {
   const [cms, setCms] = useState<SiteSection[]>([]);
+  const [cmsLoading, setCmsLoading] = useState(true);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState(false);
@@ -68,10 +72,13 @@ const QrReviewPage: React.FC = () => {
     let active = true;
     getPublicSections("google-reviews")
       .then((data) => {
-        if (active) setCms(data);
+        if (active) setCms(Array.isArray(data) ? data : []);
       })
       .catch(() => {
         if (active) setCms([]);
+      })
+      .finally(() => {
+        if (active) setCmsLoading(false);
       });
     return () => {
       active = false;
@@ -82,7 +89,7 @@ const QrReviewPage: React.FC = () => {
 
     fetchProductsByCategorySlug("qr-review")
       .then((data) => {
-        if (active) setProducts(data);
+        if (active) setProducts(Array.isArray(data) ? data : []);
       })
       .catch(() => {
         if (active) setProductsError(true);
@@ -110,6 +117,10 @@ const QrReviewPage: React.FC = () => {
     const value = content(key).items;
     return Array.isArray(value) ? (value as T[]) : fallback;
   };
+  if (cmsLoading || (visible("review_gallery") && productsLoading)) {
+    return <PageLoader />;
+  }
+
   return (
     <main
       className="overflow-hidden bg-white text-[#151915]"
@@ -494,11 +505,7 @@ const QrReviewPage: React.FC = () => {
               </p>
             </div>
             <div className="mt-12">
-              {productsLoading ? (
-                <p className="py-10 text-center text-neutral-500">
-                  Зареждане на продуктите...
-                </p>
-              ) : productsError ? (
+              {productsError ? (
                 <p className="py-10 text-center text-neutral-500">
                   Продуктите временно не са достъпни.
                 </p>
@@ -510,18 +517,16 @@ const QrReviewPage: React.FC = () => {
                 <div className="grid gap-6 md:grid-cols-3">
                   {products.map((product) => {
                     const firstVariant = product.variants[0];
-                    const image = product.variants.find(
-                      (variant) => variant.images?.front,
-                    )?.images?.front;
+                    const image = resolveAssetUrl(
+                      product.variants.find((variant) => variant.images?.front)
+                        ?.images?.front,
+                    );
                     const priceCents =
                       firstVariant?.price_cents ?? product.price_cents;
 
                     const price =
                       typeof priceCents === "number"
-                        ? (priceCents / 100).toLocaleString("bg-BG", {
-                            style: "currency",
-                            currency: "EUR",
-                          })
+                        ? formatEURFromCents(priceCents)
                         : null;
 
                     return (

@@ -1,6 +1,7 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import AdminTableState from "../components/admin/AdminTableState";
 // src/pages/AdminUsersPage.tsx
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   getAdminUsers,
   createAdminUser,
@@ -34,22 +35,29 @@ const AdminUsersPage: React.FC = () => {
   const [newRole, setNewRole] = useState<Role>("user");
   const [search, setSearch] = useState("");
 
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      setUsers(await getAdminUsers());
-    } catch (err) {
-      console.error(err);
-      setError("Грешка при зареждане на потребителите.");
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback((signal?: AbortSignal) => {
+    return getAdminUsers()
+      .then((data) => {
+        if (signal?.aborted) return;
+        setUsers(data);
+      })
+      .catch((err: unknown) => {
+        if (signal?.aborted) return;
+        console.error(err);
+        setError("Грешка при зареждане на потребителите.");
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, []);
 
-  useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+  useInitialLoad(request);
+
+  const loadUsers = useCallback(() => {
+    setLoading(true);
+    setError("");
+    return request();
+  }, [request]);
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

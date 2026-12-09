@@ -1,3 +1,4 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import AdminTableState from "../components/admin/AdminTableState";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import { usePaginatedSearch } from "../hooks/usePaginatedSearch";
@@ -105,7 +106,7 @@ const AdminSubscriptionsPage: React.FC = () => {
 
   // GET: зареждане на абонаментите
 
-  const loadProfiles = useCallback(async () => {
+  const loadProfiles = useCallback(async (signal?: AbortSignal) => {
     const version = ++requestVersion.current;
 
     setLoading(true);
@@ -115,7 +116,7 @@ const AdminSubscriptionsPage: React.FC = () => {
     try {
       const result = await getAdminSubscriptions(page, filter, debouncedSearch);
 
-      if (version !== requestVersion.current) return;
+      if (signal?.aborted || version !== requestVersion.current) return;
 
       setProfiles(result.data || []);
 
@@ -123,23 +124,17 @@ const AdminSubscriptionsPage: React.FC = () => {
 
       setStatistics(result.statistics ?? null);
     } catch (err) {
-      if (version !== requestVersion.current) return;
+      if (signal?.aborted || version !== requestVersion.current) return;
 
       setError(errorMessage(err, "Възникна грешка при зареждането."));
     } finally {
-      if (version === requestVersion.current) {
+      if (!signal?.aborted && version === requestVersion.current) {
         setLoading(false);
       }
     }
   }, [page, debouncedSearch, filter]);
 
-  useEffect(() => {
-    void loadProfiles();
-
-    return () => {
-      requestVersion.current += 1;
-    };
-  }, [loadProfiles]);
+  useInitialLoad(loadProfiles);
 
   const selectedId = canRenew ? selected?.id : undefined;
   useEffect(() => {

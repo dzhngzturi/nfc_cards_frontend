@@ -1,17 +1,29 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, ShieldCheck, Truck, Landmark } from "lucide-react";
-import api from "@/api/client";
-import { fetchProducts, type Product } from "@/api/products";
+import {
+  createOrder,
+  getPaymentMethods,
+  type PaymentMethod,
+  type PaymentMethods,
+  type CreateOrderPayload,
+} from "@/api/orders";
+import { useProducts } from "@/hooks/useProducts";
+import PageLoader from "@/components/PageLoader";
 import { clearCart, getCart, type CartItem } from "@/features/commerce/cart";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-type PaymentMethod = "cash_on_delivery" | "bank_transfer";
-type PaymentMethods = Record<PaymentMethod, boolean>;
+import { formatEURFromCents } from "@/utils/formatPrice";
+import {
+  resolveCartRows,
+  calculateCartTotal,
+  areCartRowsValid,
+} from "@/features/commerce/cartPricing";
+import { toOrderItemsPayload } from "@/features/commerce/orderPayload";
+import { getApiValidationErrorMessage } from "@/api/errors";
 
 const paymentOptions: {
   value: PaymentMethod;
@@ -30,39 +42,24 @@ const paymentOptions: {
   },
 ];
 
-const money = (cents: number) => `${(cents / 100).toFixed(2)} €`;
 const normalizePhone = (value: string) => {
   const raw = value.trim().replace(/\s+/g, "");
   return (raw.startsWith("+") ? "+" : "") + raw.replace(/\D/g, "");
 };
 
-// Match the customization shape used by the existing single-product checkout.
-function orderCustomization(item: CartItem): string | null {
-  const c = item.customization;
-  if (c.type === "none") return null;
-  if (c.type === "review") return JSON.stringify(c.data);
-  return JSON.stringify({
-    personName: c.data.full_name,
-    companyName: c.data.company,
-    fontSizeName: c.data.font_size_name,
-    fontSizeCompany: c.data.font_size_company,
-    fontColor: c.data.font_color,
-    ...(c.data.back_logo_url ? { backLogoUrl: c.data.back_logo_url } : {}),
-    ...(c.data.back_logo_path ? { backLogoPath: c.data.back_logo_path } : {}),
-  });
-}
-
 export default function CartCheckoutPage() {
   const navigate = useNavigate();
   const [items] = React.useState<CartItem[]>(() => getCart());
-  const [products, setProducts] = React.useState<Product[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState("");
+  const { products, loading, error: productsError } = useProducts();
+  const loadError = productsError
+    ? "Не успяхме да заредим продуктите. Опитай отново."
+    : "";
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [address, setAddress] = React.useState("");
   const [attempted, setAttempted] = React.useState(false);
+  const submittingRef = React.useRef(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
   const [paymentMethods, setPaymentMethods] =
@@ -74,93 +71,42 @@ export default function CartCheckoutPage() {
 
   React.useEffect(() => {
     let active = true;
-    fetchProducts()
-      .then((result) => {
-        if (active) setProducts(result);
-      })
-      .catch(() => {
-        if (active)
-          setLoadError("Не успяхме да заредим продуктите. Опитай отново.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
-  React.useEffect(() => {
-    let active = true;
-    api
-      .get("/public/payment-methods")
-      .then((response) => {
+    getPaymentMethods()
+      .then((methods) => {
         if (!active) return;
-        const raw = response.data?.payment_methods;
-        if (
-          typeof raw?.cash_on_delivery !== "boolean" ||
-          typeof raw?.bank_transfer !== "boolean"
-        ) {
-          throw new Error("Invalid payment settings response");
-        }
-        const methods: PaymentMethods = {
-          cash_on_delivery: raw.cash_on_delivery,
-          bank_transfer: raw.bank_transfer,
-        };
+
         setPaymentMethods(methods);
+
         setPaymentMethod((current) =>
           current && methods[current]
             ? current
             : (paymentOptions.find((option) => methods[option.value])?.value ??
               null),
         );
+
         setPaymentError("");
       })
       .catch(() => {
-        if (active)
+        if (active) {
           setPaymentError(
             "Не успяхме да заредим начините на плащане. Презареди страницата.",
           );
+        }
       })
       .finally(() => {
         if (active) setPaymentLoading(false);
       });
+
     return () => {
       active = false;
     };
   }, []);
 
-  const rows = items.map((item) => {
-    const product = products.find(
-      (p) => p.id === item.product_id && p.slug === item.product_slug,
-    );
-    const variant =
-      item.product_variant_id === null
-        ? null
-        : (product?.variants?.find((v) => v.id === item.product_variant_id) ??
-          null);
-    const valid =
-      !!product &&
-      (item.product_variant_id === null
-        ? !product.variants?.length
-        : !!variant);
-    const price = valid
-      ? Number(variant?.price_cents ?? product?.price_cents)
-      : NaN;
-    return {
-      item,
-      product,
-      variant,
-      price,
-      valid: valid && Number.isFinite(price) && price >= 0,
-    };
-  });
-  const allValid =
-    !loading && !loadError && items.length > 0 && rows.every((r) => r.valid);
-  const total = rows.reduce(
-    (sum, r) => sum + (r.valid ? r.price * r.item.quantity : 0),
-    0,
-  );
+  const rows = resolveCartRows(items, products);
+  const allValid = !loading && !loadError && areCartRowsValid(rows);
+  const total = calculateCartTotal(rows);
+
   const errors = {
     name: name.trim().length < 2 ? "Въведи име (минимум 2 символа)." : "",
     email: !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
@@ -174,40 +120,43 @@ export default function CartCheckoutPage() {
   };
   const validCustomer = Object.values(errors).every((e) => !e);
 
+  const canSubmitOrder =
+    allValid &&
+    !submitting &&
+    !paymentLoading &&
+    !paymentError &&
+    paymentMethod !== null &&
+    paymentMethods?.[paymentMethod] === true;
+
   async function submitOrder() {
     setAttempted(true);
     if (
-      submitting ||
-      !allValid ||
+      submittingRef.current ||
+      !canSubmitOrder ||
       !validCustomer ||
-      !paymentMethod ||
-      !paymentMethods?.[paymentMethod] ||
-      paymentLoading ||
-      !!paymentError
+      !paymentMethod
     )
       return;
+    submittingRef.current = true;
     setSubmitError("");
     setSubmitting(true);
     try {
-      const payload = {
+      const payload: CreateOrderPayload = {
         currency: "EUR",
         payment_method: paymentMethod,
         customer_name: name.trim(),
         customer_email: email.trim(),
         customer_phone: normalizePhone(phone),
         shipping_address: address.trim(),
-        items: rows.map(({ item }) => ({
-          product_id: item.product_id,
-          ...(item.product_variant_id !== null
-            ? { product_variant_id: item.product_variant_id }
-            : {}),
-          quantity: item.quantity,
-          customization: orderCustomization(item),
-        })),
+        items: toOrderItemsPayload(items),
       };
-      const response = await api.post("/orders", payload);
-      const orderId = response.data?.order?.id;
-      if (!orderId) {
+      const order = await createOrder(payload);
+      const orderId = order?.id;
+      if (
+        typeof orderId !== "number" ||
+        !Number.isSafeInteger(orderId) ||
+        orderId <= 0
+      ) {
         setSubmitError(
           "Поръчката може да е създадена, но не получихме номер. Свържи се с нас, преди да опиташ повторно.",
         );
@@ -221,16 +170,22 @@ export default function CartCheckoutPage() {
       navigate(`/order-success/${orderId}`, { replace: true });
     } catch (error: unknown) {
       console.error(error);
-      const apiError = error as { response?: { data?: { message?: string } } };
+
       setSubmitError(
-        apiError.response?.data?.message ||
+        getApiValidationErrorMessage(
+          error,
           "Не успяхме да изпратим поръчката. Опитай отново.",
+        ),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
 
+  if (loading || paymentLoading) {
+    return <PageLoader />;
+  }
   return (
     <main className="min-h-screen bg-[#f7f7f5] px-4 py-10 text-[#111] sm:px-6">
       <div className="mx-auto max-w-5xl">
@@ -286,17 +241,12 @@ export default function CartCheckoutPage() {
             <p className="mt-1 text-sm text-neutral-500">
               Избери как предпочиташ да платиш.
             </p>
-            {paymentLoading && (
-              <p className="mt-4 text-sm text-neutral-500">
-                Зареждане на начините на плащане…
-              </p>
-            )}
             {paymentError && (
               <p role="alert" className="mt-4 text-sm text-red-600">
                 {paymentError}
               </p>
             )}
-            {!paymentLoading && !paymentError && paymentMethods && (
+            {!paymentError && paymentMethods && (
               <div
                 className="mt-4 grid gap-3"
                 role="radiogroup"
@@ -346,19 +296,16 @@ export default function CartCheckoutPage() {
             <Card className="rounded-2xl border-neutral-200 bg-white p-6">
               <h2 className="text-xl font-bold">Вашата поръчка</h2>
               <Separator className="my-4" />
-              {loading && (
-                <p className="text-sm text-neutral-500">Зареждане на цените…</p>
-              )}
               {loadError && (
                 <p role="alert" className="text-sm text-red-600">
                   {loadError}
                 </p>
               )}
-              {!loading && items.length === 0 && (
+              {items.length === 0 && (
                 <p className="text-sm text-neutral-500">Количката е празна.</p>
               )}
               <div className="space-y-4">
-                {rows.map(({ item, product, variant, price, valid }) => (
+                {rows.map(({ item, product, variant, lineTotal, valid }) => (
                   <div key={item.cart_item_id} className="text-sm">
                     <div className="flex justify-between gap-3">
                       <div>
@@ -382,10 +329,12 @@ export default function CartCheckoutPage() {
                         )}
                       </div>
                       <span className="shrink-0 font-semibold">
-                        {valid ? money(price * item.quantity) : "Недостъпен"}
+                        {lineTotal !== null
+                          ? formatEURFromCents(lineTotal)
+                          : "Недостъпен"}
                       </span>
                     </div>
-                    {!valid && !loading && (
+                    {!valid && !loadError && (
                       <p className="mt-1 text-xs text-red-600">
                         Продуктът или вариантът трябва да се провери в
                         количката.
@@ -397,7 +346,7 @@ export default function CartCheckoutPage() {
               <Separator className="my-4" />
               <div className="flex justify-between font-bold">
                 <span>Общо</span>
-                <span>{allValid ? money(total) : "—"}</span>
+                <span>{allValid ? formatEURFromCents(total) : "—"}</span>
               </div>
               <p className="mt-2 text-xs text-neutral-500">
                 Окончателната цена се потвърждава от сървъра. Доставката се
@@ -413,15 +362,7 @@ export default function CartCheckoutPage() {
               )}
               <Button
                 className="mt-5 h-12 w-full rounded-xl bg-black text-white hover:bg-neutral-800"
-                disabled={
-                  loading ||
-                  !allValid ||
-                  submitting ||
-                  paymentLoading ||
-                  !!paymentError ||
-                  !paymentMethod ||
-                  !paymentMethods?.[paymentMethod]
-                }
+                disabled={!canSubmitOrder}
                 onClick={submitOrder}
               >
                 {submitting ? "Изпращане…" : "Потвърди поръчката"}

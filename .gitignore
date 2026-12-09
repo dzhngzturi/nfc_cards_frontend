@@ -35,3 +35,24 @@ dist-ssr
 *.zip
 *.rar
 *.7z
+
+# Backup files
+*.bak
+
+# Database backups
+*.sql
+*.sqlite
+*.sqlite3
+
+# Private keys
+*.pem
+*.key
+
+# Test artifacts
+/coverage/
+/playwright-report/
+/test-results/
+/playwright/.cache/
+
+# TypeScript build cache
+*.tsbuildinfo

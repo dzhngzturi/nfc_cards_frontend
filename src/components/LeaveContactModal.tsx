@@ -113,14 +113,15 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
     consent &&
     !submitting;
 
-  const focusNext =
-    (next: React.RefObject<HTMLInputElement | null>) =>
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        next.current?.focus();
-      }
-    };
+  const focusNext = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    next: React.RefObject<HTMLInputElement | null>,
+  ) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      next.current?.focus();
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -210,7 +211,7 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
                     disabled={submitting}
                     autoComplete="name"
                     enterKeyHint="next"
-                    onKeyDown={focusNext(phoneRef)}
+                    onKeyDown={(e) => focusNext(e, phoneRef)}
                     required
                   />
                 </div>
@@ -239,7 +240,7 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
                     placeholder="+359 88 123 4567"
                     disabled={submitting}
                     enterKeyHint="next"
-                    onKeyDown={focusNext(emailRef)}
+                    onKeyDown={(e) => focusNext(e, emailRef)}
                     required
                   />
                 </div>

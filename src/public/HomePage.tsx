@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { getPublicSections, type SiteSection } from "../api/siteContent";
+import { useProducts } from "../hooks/useProducts";
+
+import PageLoader from "../components/PageLoader";
 
 import HeroSection from "../features/home/components/HeroSection";
 import NfcDemoSection from "../features/home/components/NfcDemoSection";
@@ -23,7 +26,6 @@ const components: Record<string, React.ComponentType<SectionProps>> = {
   clients: ClientsSection,
   solutions: SolutionsSection,
   featured_products: FeaturedProductsSection,
-  home_catalog: HomeCatalogSection,
   steps: HowItWorksSection,
   benefits: BenefitsSection,
   contact: ContactSection,
@@ -40,6 +42,12 @@ export default function HomePage() {
   const [state, setState] = useState<LoadState>({
     status: "loading",
   });
+
+  const {
+    products,
+    loading: productsLoading,
+    error: productsError,
+  } = useProducts();
 
   useEffect(() => {
     let alive = true;
@@ -59,11 +67,10 @@ export default function HomePage() {
         });
       })
       .catch((error) => {
-        console.error("CMS loading error:", error);
+        if (!alive) return;
 
-        if (alive) {
-          setState({ status: "error" });
-        }
+        console.error("CMS loading error:", error);
+        setState({ status: "error" });
       });
 
     return () => {
@@ -74,12 +81,13 @@ export default function HomePage() {
   function renderSection(section: SiteSection) {
     const key = section.key;
 
-    // Hero remains static and is rendered separately.
     if (key === "hero") return null;
 
     const Component = components[key];
 
-    if (!Component && key !== "highlights") return null;
+    if (!Component && key !== "highlights" && key !== "home_catalog") {
+      return null;
+    }
 
     return (
       <section
@@ -101,6 +109,12 @@ export default function HomePage() {
                 : undefined
             }
           />
+        ) : key === "home_catalog" ? (
+          <HomeCatalogSection
+            content={section.content || {}}
+            products={products}
+            error={productsError}
+          />
         ) : Component ? (
           <Component content={section.content || {}} />
         ) : null}
@@ -108,45 +122,22 @@ export default function HomePage() {
     );
   }
 
-  return (
-    <div
-      className="bg-white text-[#111] overflow-hidden"
-      style={{
-        fontFamily: '"Red Hat Text", sans-serif',
-      }}
-    >
-      {/* Static Hero — unchanged */}
-      <section data-cms-section="hero">
-        <HeroSection />
-      </section>
+  if (state.status === "error") {
+    return (
+      <div className="bg-white text-[#111]">
+        <section data-cms-section="hero">
+          <HeroSection />
+        </section>
 
-      {state.status === "loading" && (
-        <div
-          className="mx-auto max-w-7xl px-5 py-20"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="animate-pulse space-y-6">
-            <div className="h-8 w-72 max-w-full rounded bg-gray-100" />
-            <div className="h-4 w-96 max-w-full rounded bg-gray-100" />
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-              {[1, 2, 3].map((item) => (
-                <div key={item} className="h-64 rounded-2xl bg-gray-100" />
-              ))}
-            </div>
-          </div>
-          <span className="sr-only">Зареждане на съдържанието</span>
-        </div>
-      )}
-
-      {state.status === "error" && (
         <div className="mx-auto max-w-7xl px-5 py-16 text-center">
           <h2 className="text-xl font-bold">
             Съдържанието временно не е достъпно
           </h2>
+
           <p className="mt-3 text-sm text-gray-500">
             Моля, опитай отново след малко.
           </p>
+
           <button
             type="button"
             onClick={() => window.location.reload()}
@@ -155,9 +146,31 @@ export default function HomePage() {
             Опитай отново
           </button>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {state.status === "success" && state.sections.map(renderSection)}
+  if (
+    state.status === "loading" ||
+    (state.sections.some((section) => section.key === "home_catalog") &&
+      productsLoading)
+  )
+    return <PageLoader />;
+
+  const heroSection = state.sections.find((section) => section.key === "hero");
+
+  return (
+    <div
+      className="bg-white text-[#111] overflow-hidden"
+      style={{
+        fontFamily: '"Red Hat Text", sans-serif',
+      }}
+    >
+      <section data-cms-section="hero">
+        <HeroSection content={heroSection?.content ?? {}} />
+      </section>
+
+      {state.sections.map(renderSection)}
     </div>
   );
 }

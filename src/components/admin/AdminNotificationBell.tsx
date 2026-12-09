@@ -1,3 +1,4 @@
+import { useInitialLoad } from "../../hooks/useInitialLoad";
 import {
   formatNotificationDate,
   getNotificationCustomerName as getCustomerName,
@@ -91,11 +92,11 @@ export default function AdminNotificationBell() {
     }
   }, []);
 
+  useInitialLoad(loadUnreadCount);
+
   // Автоматично обновяване на брояча.
   useEffect(() => {
     const controller = new AbortController();
-
-    void loadUnreadCount(controller.signal);
 
     const timer = window.setInterval(() => {
       void loadUnreadCount(controller.signal);
@@ -118,20 +119,15 @@ export default function AdminNotificationBell() {
     };
   }, [loadUnreadCount]);
 
-  // Зареждаме последните известия при отваряне.
-  useEffect(() => {
-    if (!open) return;
+  const loadOpenPanel = useCallback(
+    async (signal: AbortSignal) => {
+      if (!open) return;
+      await Promise.all([loadNotifications(signal), loadUnreadCount(signal)]);
+    },
+    [open, loadNotifications, loadUnreadCount],
+  );
 
-    const controller = new AbortController();
-
-    void loadNotifications(controller.signal);
-    void loadUnreadCount(controller.signal);
-
-    return () => {
-      controller.abort();
-      listRequest.current += 1;
-    };
-  }, [open, loadNotifications, loadUnreadCount]);
+  useInitialLoad(loadOpenPanel);
 
   // Синхронизация на известията между компонентите.
   useEffect(() => {

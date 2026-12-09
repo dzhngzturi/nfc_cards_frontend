@@ -14,7 +14,9 @@ import {
   Zap,
 } from "lucide-react";
 
-import { fetchProducts, type Product, type Variant } from "@/api/products";
+import type { Product, Variant } from "@/api/products";
+import { useProducts } from "@/hooks/useProducts";
+import PageLoader from "@/components/PageLoader";
 
 import { Button } from "@/components/ui/button";
 
@@ -24,8 +26,6 @@ import { Badge } from "@/components/ui/badge";
 
 import { Separator } from "@/components/ui/separator";
 
-import { Skeleton } from "@/components/ui/skeleton";
-
 import {
   Accordion,
   AccordionContent,
@@ -33,30 +33,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 
-const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string) ||
-  (import.meta.env.VITE_API_URL as string) ||
-  "";
-
-function getApiOriginFromAxiosBaseUrl(baseUrl: string) {
-  return baseUrl.replace(/\/api\/?$/, "");
-}
-
-const API_ORIGIN = API_BASE_URL
-  ? getApiOriginFromAxiosBaseUrl(API_BASE_URL)
-  : "";
-
-function resolveAssetUrl(pathOrUrl?: string | null) {
-  if (!pathOrUrl) return "";
-
-  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-
-  if (!API_ORIGIN) return pathOrUrl;
-
-  if (pathOrUrl.startsWith("/")) return `${API_ORIGIN}${pathOrUrl}`;
-
-  return `${API_ORIGIN}/${pathOrUrl}`;
-}
+import { resolveAssetUrl } from "@/utils/assetUrl";
 
 function getMinPriceCents(product: Product): number {
   const prices = (product.variants || [])
@@ -68,62 +45,29 @@ function getMinPriceCents(product: Product): number {
   return prices.length ? Math.min(...prices) : product.price_cents;
 }
 
-const ProductDetailsPage: React.FC = () => {
-  const { slug } = useParams<{ slug: string }>();
-
+const ProductDetailsContent: React.FC<{ slug: string | undefined }> = ({
+  slug,
+}) => {
   const navigate = useNavigate();
 
-  const [loading, setLoading] = React.useState(true);
+  const { products, loading, error } = useProducts();
+  const product = products.find((item) => item.slug === slug) ?? null;
 
-  const [products, setProducts] = React.useState<Product[]>([]);
+  const [selectedVariantId, setSelectedVariantId] = React.useState<
+    number | null
+  >(null);
+  const activeVariant =
+    product?.variants?.find((variant) => variant.id === selectedVariantId) ??
+    product?.variants?.[0] ??
+    null;
 
-  const [product, setProduct] = React.useState<Product | null>(null);
+  function setActiveVariant(variant: Variant) {
+    setSelectedVariantId(variant.id);
+  }
 
-  const [activeVariant, setActiveVariant] = React.useState<Variant | null>(
-    null,
-  );
-
-  const related = React.useMemo(() => {
-    if (!product) return [];
-
-    return products.filter((p) => p.id !== product.id).slice(0, 4);
-  }, [products, product]);
-
-  React.useEffect(() => {
-    let mounted = true;
-
-    (async () => {
-      try {
-        setLoading(true);
-
-        const list = await fetchProducts();
-
-        if (!mounted) return;
-
-        setProducts(list);
-
-        const p = list.find((item) => item.slug === slug) ?? null;
-        setProduct(p);
-        setActiveVariant(p?.variants?.[0] ?? null);
-      } catch (e) {
-        console.error(e);
-
-        if (!mounted) return;
-
-        setProduct(null);
-
-        setActiveVariant(null);
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    })();
-
-    return () => {
-      mounted = false;
-    };
-  }, [slug]);
+  const related = product
+    ? products.filter((item) => item.id !== product.id).slice(0, 4)
+    : [];
 
   function goNext() {
     if (!product) return;
@@ -136,30 +80,10 @@ const ProductDetailsPage: React.FC = () => {
   const backImg = resolveAssetUrl(activeVariant?.images?.back ?? null);
 
   if (loading) {
-    return (
-      <div className="min-h-screen relative overflow-hidden bg-[#f6fbff]">
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-40 left-1/2 h-[560px] w-[860px] -translate-x-1/2 rounded-full bg-sky-200/40 blur-3xl" />
-
-          <div className="absolute top-24 right-[-140px] h-[420px] w-[420px] rounded-full bg-emerald-200/35 blur-3xl" />
-
-          <div className="absolute bottom-[-200px] left-[-160px] h-[520px] w-[520px] rounded-full bg-sky-100/60 blur-3xl" />
-        </div>
-
-        <div className="relative max-w-6xl mx-auto px-6 py-10">
-          <Skeleton className="h-6 w-40 rounded-xl" />
-
-          <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-10">
-            <Skeleton className="h-[520px] w-full rounded-3xl" />
-
-            <Skeleton className="h-[520px] w-full rounded-3xl" />
-          </div>
-        </div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
-  if (!product) {
+  if (error || !product) {
     return (
       <div className="min-h-screen relative overflow-hidden bg-[#f6fbff]">
         <div className="pointer-events-none absolute inset-0">
@@ -177,12 +101,21 @@ const ProductDetailsPage: React.FC = () => {
           </Link>
 
           <h1 className="text-2xl font-bold text-slate-900 mt-6">
-            Продуктът не е намерен
+            {error
+              ? "Продуктът временно не е достъпен"
+              : "Продуктът не е намерен"}
           </h1>
 
           <p className="text-slate-600 mt-2">
-            Провери дали адресът съдържа валиден продуктов slug.
+            {error
+              ? "Не успяхме да заредим продуктовия каталог. Опитай отново."
+              : "Провери дали адресът съдържа валиден продуктов slug."}
           </p>
+          {error && (
+            <Button className="mt-6" onClick={() => window.location.reload()}>
+              Опитай отново
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -535,6 +468,11 @@ const ProductDetailsPage: React.FC = () => {
       </div>
     </div>
   );
+};
+
+const ProductDetailsPage: React.FC = () => {
+  const { slug } = useParams<{ slug: string }>();
+  return <ProductDetailsContent key={slug} slug={slug} />;
 };
 
 export default ProductDetailsPage;

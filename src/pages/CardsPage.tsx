@@ -46,23 +46,29 @@ const CardsPage: React.FC = () => {
   const [status, setStatus] = useState<"active" | "inactive">("active");
   const [newUserId, setNewUserId] = useState("");
 
-  const loadCards = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await api.get<Card[]>("/cards");
-      setCards(Array.isArray(res.data) ? res.data : []);
-    } catch (err) {
+  const requestCards = useCallback((signal?: AbortSignal) => {
+    return api.get<Card[]>("/cards", { signal }).then((res) => {
+      if (!signal?.aborted) setCards(Array.isArray(res.data) ? res.data : []);
+    }).catch((err: unknown) => {
+      if (signal?.aborted) return;
       console.error("Error loading cards", err);
       setError("Не успяхме да заредим визитките. Опитай отново.");
-    } finally {
-      setLoading(false);
-    }
+    }).finally(() => {
+      if (!signal?.aborted) setLoading(false);
+    });
   }, []);
 
+  const loadCards = async () => {
+    setLoading(true);
+    setError("");
+    await requestCards();
+  };
+
   useEffect(() => {
-    void loadCards();
-  }, [loadCards]);
+    const controller = new AbortController();
+    void requestCards(controller.signal);
+    return () => controller.abort();
+  }, [requestCards]);
 
   const filteredCards = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();

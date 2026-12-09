@@ -42,10 +42,3 @@ export type OrderDraft = {
     quantity: number;
     customization: ProductCustomization;
 };
-
-export type OrderItemPayload = {
-    product_id: number;
-    product_variant_id?: number | null;
-    quantity: number;
-    customization?: string | null;
-};

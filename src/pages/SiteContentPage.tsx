@@ -198,8 +198,9 @@ export default function SiteContentPage() {
     setItems(data);
     return data;
   }, [pageKey]);
-  useEffect(() => {
-    let alive = true;
+  const changePage = (next: SitePageKey) => {
+    if (next === pageKey) return;
+    setPageKey(next);
     setLoading(true);
     setItems([]);
     setSelected(null);
@@ -207,6 +208,9 @@ export default function SiteContentPage() {
     setTrash(null);
     setCreating(false);
     setPreviewNotice("");
+  };
+  useEffect(() => {
+    let alive = true;
     getAdminSections(pageKey)
       .then((data) => {
         if (!alive) return;
@@ -464,7 +468,7 @@ export default function SiteContentPage() {
               value={pageKey}
               disabled={busy}
               onChange={(event) =>
-                setPageKey(event.target.value as SitePageKey)
+                changePage(event.target.value as SitePageKey)
               }
               className="max-w-[130px] sm:max-w-[245px] appearance-none rounded-lg border border-white/15 bg-[#26313c] py-2 pl-4 pr-9 text-sm font-semibold text-white outline-none focus:border-[#00d477]"
             >
@@ -600,7 +604,7 @@ export default function SiteContentPage() {
               <select
                 value={pageKey}
                 disabled={busy}
-                onChange={(e) => setPageKey(e.target.value as SitePageKey)}
+                onChange={(e) => changePage(e.target.value as SitePageKey)}
                 className={fieldClass}
               >
                 {PAGES.map((page) => (

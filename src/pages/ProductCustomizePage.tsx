@@ -1,5 +1,6 @@
 // src/pages/ProductCustomizePage.tsx
 import React from "react";
+import { useImagePreview } from "@/hooks/useImagePreview";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Upload, Rotate3D, QrCode, Radio } from "lucide-react";
 import { fetchProducts, type Product, type Variant } from "@/api/products";
@@ -12,25 +13,10 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import PageLoader from "@/components/PageLoader";
 import { Slider } from "@/components/ui/slider";
-const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string) ||
-  (import.meta.env.VITE_API_URL as string) ||
-  "";
-function getApiOriginFromAxiosBaseUrl(baseUrl: string) {
-  return baseUrl.replace(/\/api\/?$/, "");
-}
-const API_ORIGIN = API_BASE_URL
-  ? getApiOriginFromAxiosBaseUrl(API_BASE_URL)
-  : "";
-function resolveAssetUrl(pathOrUrl?: string | null) {
-  if (!pathOrUrl) return "";
-  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-  if (!API_ORIGIN) return pathOrUrl;
-  if (pathOrUrl.startsWith("/")) return `${API_ORIGIN}${pathOrUrl}`;
-  return `${API_ORIGIN}/${pathOrUrl}`;
-}
+import { resolveAssetUrl } from "@/utils/assetUrl";
+
 // -----------------------------
 // Draft that we pass to Checkout
 // -----------------------------
@@ -70,6 +56,10 @@ const ProductCustomizePage: React.FC = () => {
   const navigate = useNavigate();
   const vid = variantId ? Number(variantId) : NaN;
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState(false);
+  const [retryCount, setRetryCount] = React.useState(0);
+  const routeKey = JSON.stringify([slug, variantId, retryCount]);
+  const [loadedKey, setLoadedKey] = React.useState<string | null>(null);
   const [product, setProduct] = React.useState<Product | null>(null);
   const [variant, setVariant] = React.useState<Variant | null>(null);
   const [draft, setDraft] =
@@ -88,21 +78,15 @@ const ProductCustomizePage: React.FC = () => {
   } | null>(null);
   const [uploading, setUploading] = React.useState(false);
   const isReview = Boolean(product && !product.variants?.length);
-  const [backPreview, setBackPreview] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    if (!draft.logoBackFile) {
-      setBackPreview(savedCardLogo?.url ?? null);
-      return;
-    }
-    const url = URL.createObjectURL(draft.logoBackFile);
-    setBackPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [draft.logoBackFile, savedCardLogo]);
+  const backPreview =
+    useImagePreview(draft.logoBackFile) ??
+    (draft.logoBackFile ? null : (savedCardLogo?.url ?? null));
   React.useEffect(() => {
     let mounted = true;
     (async () => {
       try {
         setLoading(true);
+        setLoadError(false);
         const list = await fetchProducts();
         if (!mounted) return;
         const p = slug
@@ -158,10 +142,12 @@ const ProductCustomizePage: React.FC = () => {
       } catch (e) {
         console.error(e);
         if (!mounted) return;
+        setLoadError(true);
         setProduct(null);
         setVariant(null);
       } finally {
         if (mounted) {
+          setLoadedKey(routeKey);
           setLoading(false);
         }
       }
@@ -169,7 +155,7 @@ const ProductCustomizePage: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [vid, slug]);
+  }, [vid, slug, routeKey]);
   async function uploadLogo(
     file: File,
   ): Promise<{ url: string; path: string }> {
@@ -287,7 +273,7 @@ const ProductCustomizePage: React.FC = () => {
               ? "linear-gradient(145deg, #202020, #050505)"
               : "linear-gradient(130deg, #151b1a, #354943)";
   // The fallback is a visual mockup, not a live/scannable customer QR code.
-  const FrontFace = () => (
+  const frontFace = (
     <div
       className="relative h-full w-full overflow-hidden"
       style={{ background: cardBackground }}
@@ -331,7 +317,7 @@ const ProductCustomizePage: React.FC = () => {
       </div>
     </div>
   );
-  const BackFace = () => (
+  const backFace = (
     <div
       className="relative h-full w-full overflow-hidden"
       style={{ background: cardBackground }}
@@ -360,15 +346,25 @@ const ProductCustomizePage: React.FC = () => {
       </div>
     </div>
   );
-  if (loading) {
+  if (loading || loadedKey !== routeKey) {
+    return <PageLoader />;
+  }
+  if (loadError) {
     return (
-      <div className="min-h-screen bg-[#f6fbff]">
-        <div className="max-w-6xl mx-auto px-6 py-10">
-          <Skeleton className="h-6 w-44 rounded-xl" />
-          <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-10">
-            <Skeleton className="h-[520px] w-full rounded-3xl" />
-            <Skeleton className="h-[520px] w-full rounded-3xl" />
-          </div>
+      <div role="alert" className="min-h-screen bg-[#f6fbff]">
+        <div className="max-w-6xl mx-auto px-6 py-16">
+          <h1 className="text-2xl font-bold text-slate-900">
+            Продуктът временно не е достъпен.
+          </h1>
+          <p className="text-slate-600 mt-2">
+            Не успяхме да заредим продукта. Опитай отново.
+          </p>
+          <Button
+            className="mt-6 rounded-2xl"
+            onClick={() => setRetryCount((count) => count + 1)}
+          >
+            Опитай отново
+          </Button>
         </div>
       </div>
     );
@@ -543,10 +539,10 @@ const ProductCustomizePage: React.FC = () => {
                       ].join(" ")}
                     >
                       <div className="absolute inset-0 h-full w-full [backface-visibility:hidden]">
-                        <FrontFace />
+                        {frontFace}
                       </div>
                       <div className="absolute inset-0 h-full w-full [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                        <BackFace />
+                        {backFace}
                       </div>
                     </div>
                   </div>

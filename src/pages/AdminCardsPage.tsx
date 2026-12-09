@@ -1,8 +1,9 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import { adminActions, hasPermission, useAuth } from "../context/auth";
 import SimpleSelect from "../components/SimpleSelect";
 // src/pages/AdminCardsPage.tsx
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   getAdminCards,
   createAdminCard,
@@ -64,12 +65,16 @@ const AdminCardsPage: React.FC = () => {
   // ─────────────────────────────────────
   // load cards + users
   // ─────────────────────────────────────
-  const loadCardsAndUsers = async (pageToLoad = 1, searchValue = "") => {
+  const requestVersion = useRef(0);
+  const loadCardsAndUsers = useCallback(async (pageToLoad = 1, searchValue = "", signal?: AbortSignal) => {
+    const version = ++requestVersion.current;
+    const valid = () => !signal?.aborted && version === requestVersion.current;
     setLoading(true);
     setError("");
 
     try {
       const cardsData = await getAdminCards(pageToLoad, searchValue);
+      if (!valid()) return;
       setCards(Array.isArray(cardsData.data) ? cardsData.data : []);
       setPage(cardsData.current_page ?? 1);
       setLastPage(cardsData.last_page ?? 1);
@@ -78,25 +83,26 @@ const AdminCardsPage: React.FC = () => {
       setUsers([]);
       if (canCreate) {
         try {
-          setUsers(await getAdminUsers());
+          const result = await getAdminUsers();
+          if (valid()) setUsers(result);
         } catch {
-          setError("Списъкът с потребители не може да бъде зареден.");
+          if (valid()) setError("Списъкът с потребители не може да бъде зареден.");
         }
       }
     } catch (err) {
+      if (!valid()) return;
       console.error(err);
       setError("Грешка при зареждане на картите или потребителите.");
       setCards([]);
     } finally {
-      setLoading(false);
+      if (valid()) setLoading(false);
     }
-  };
+  }, [canCreate]);
 
-  // при смяна на page – презареждаме (с текущия search)
-  useEffect(() => {
-    loadCardsAndUsers(page, search);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, canCreate]);
+  const request = useCallback(async (signal: AbortSignal) => {
+    await loadCardsAndUsers(page, search, signal);
+  }, [loadCardsAndUsers, page, search]);
+  useInitialLoad(request);
 
   // ─────────────────────────────────────
   // create card
@@ -190,7 +196,7 @@ const AdminCardsPage: React.FC = () => {
     e.preventDefault();
     setSearch(searchInput);
     setPage(1);
-    loadCardsAndUsers(1, searchInput);
+    if (page === 1 && search === searchInput) void loadCardsAndUsers(1, searchInput);
   };
 
   // ─────────────────────────────────────
@@ -236,7 +242,7 @@ const AdminCardsPage: React.FC = () => {
                 setSearch("");
                 setSearchInput("");
                 setPage(1);
-                loadCardsAndUsers(1, "");
+                if (page === 1 && search === "") void loadCardsAndUsers(1, "");
               }}
               className="px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs md:text-sm hover:bg-zinc-100"
             >

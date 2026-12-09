@@ -26,6 +26,12 @@ import {
   type VariantInput,
 } from "../api/adminCatalog";
 
+import {
+  decimalToCents,
+  centsToDecimal,
+  formatEURFromCents,
+} from "../utils/formatPrice";
+
 type ProductForm = {
   name: string;
   slug: string;
@@ -65,14 +71,6 @@ const emptyVariant = (): VariantForm => ({
   front: "",
   back: "",
 });
-
-function toCents(value: string): number {
-  return Math.round(Number(value.replace(",", ".")) * 100);
-}
-
-function fromCents(value: number): string {
-  return (value / 100).toFixed(2);
-}
 
 export default function AdminProductEditorPage() {
   const { id } = useParams<{ id: string }>();
@@ -121,7 +119,7 @@ export default function AdminProductEditorPage() {
             name: product.name,
             slug: product.slug,
             description: product.description ?? "",
-            price: fromCents(product.price_cents),
+            price: centsToDecimal(product.price_cents),
             type: product.type,
             category_id: product.category_id ? String(product.category_id) : "",
             is_active: product.is_active,
@@ -162,7 +160,7 @@ export default function AdminProductEditorPage() {
   async function handleSaveProduct(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const cents = toCents(form.price);
+    const cents = decimalToCents(form.price);
 
     if (!form.name.trim()) {
       toast.error("Въведи име на продукта.");
@@ -212,7 +210,7 @@ export default function AdminProductEditorPage() {
     setVariantForm({
       name: variant.name,
       slug: variant.slug,
-      price: fromCents(variant.price_cents),
+      price: centsToDecimal(variant.price_cents),
       is_active: variant.is_active,
       is_custom_design: variant.is_custom_design,
       front: variant.images?.front ?? "",
@@ -230,7 +228,7 @@ export default function AdminProductEditorPage() {
 
     if (!productId) return;
 
-    const cents = toCents(variantForm.price);
+    const cents = decimalToCents(variantForm.price);
 
     if (!variantForm.name.trim()) {
       toast.error("Въведи име на варианта.");
@@ -512,7 +510,8 @@ export default function AdminProductEditorPage() {
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{variant.name}</p>
                     <p className="mt-1 text-xs text-[#777]">
-                      {(variant.price_cents / 100).toFixed(2)} €{" · "}
+                      {formatEURFromCents(variant.price_cents)}
+                      {" · "}
                       {variant.is_active ? "Активен" : "Неактивен"}
                     </p>
                   </div>

@@ -1,3 +1,4 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import AdminTableState from "../components/admin/AdminTableState";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 // src/pages/admin/AdminInquiriesPage.tsx
@@ -97,13 +98,16 @@ const AdminInquiriesPage: React.FC = () => {
   const [sortKey, setSortKey] = React.useState<SortKey>("created_at");
   const [sortDir, setSortDir] = React.useState<SortDir>("desc");
 
-  const [loading, setLoading] = React.useState(true);
+  const [settledKey, setSettledKey] = React.useState<string | null>(null);
+  const [revision, setRevision] = React.useState(0);
   const [data, setData] = React.useState<AdminInquiriesResponse | null>(null);
   const [error, setError] = React.useState("");
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const requestKey = JSON.stringify([days, status, qDebounced, page, sortKey, sortDir, revision]);
+  const valid = true;
+  const loading = valid && settledKey !== requestKey;
+  const request = React.useCallback(async (signal: AbortSignal) => {
+    if (!valid) return;
     try {
       const d = await fetchAdminInquiries({
         days,
@@ -113,8 +117,11 @@ const AdminInquiriesPage: React.FC = () => {
         sort: sortKey,
         dir: sortDir,
       });
+      if (signal.aborted) return;
+      setError("");
       setData(d);
     } catch (err) {
+      if (signal.aborted) return;
       console.error(err);
       setError(
         getApiErrorMessage(
@@ -123,13 +130,13 @@ const AdminInquiriesPage: React.FC = () => {
         ),
       );
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setSettledKey(requestKey);
     }
-  }, [days, status, qDebounced, page, sortKey, sortDir]);
+  }, [days, status, qDebounced, page, sortKey, sortDir, requestKey, valid]);
 
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  useInitialLoad(request);
+
+  const load = () => setRevision((value) => value + 1);
 
   const toggleSort = (key: SortKey) => {
     setPage(1);

@@ -1,3 +1,4 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 // src/pages/admin/AdminAnalyticsCardPage.tsx
 import React from "react";
 import { getApiErrorMessage } from "../api/errors";
@@ -40,43 +41,32 @@ function addDay(isoDate: string) {
 const AdminAnalyticsCardPage: React.FC = () => {
   const { uid } = useParams<{ uid: string }>();
   const [days, setDays] = React.useState(30);
-  const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<AdminCardStatsResponse | null>(null);
-  const [error, setError] = React.useState("");
+  const [requestError, setRequestError] = React.useState("");
   const [refresh, setRefresh] = React.useState(0);
+  const requestKey = JSON.stringify([uid, days, refresh]);
+  const [settledKey, setSettledKey] = React.useState("");
+  const loading = Boolean(uid) && settledKey !== requestKey;
+  const error = !uid ? "Липсва UID на визитката." : loading ? "" : requestError;
 
-  React.useEffect(() => {
-    if (!uid) {
-      setError("Липсва UID на визитката.");
-      setLoading(false);
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    setError("");
-    (async () => {
-      try {
-        const result = await fetchAdminAnalyticsCardStats(uid, days);
-        if (alive) setData(result);
-      } catch (err) {
-        console.error("Error loading card analytics", err);
-        if (alive) {
-          setError(
-            getApiErrorMessage(
-              err,
-              "Не успяхме да заредим статистиката. Опитай отново.",
-            ),
-          );
-          setData(null);
-        }
-      } finally {
-        if (alive) setLoading(false);
+  const request = React.useCallback(async (signal: AbortSignal) => {
+    if (!uid) return;
+    try {
+      const result = await fetchAdminAnalyticsCardStats(uid, days);
+      if (!signal.aborted) {
+        setData(result);
+        setRequestError("");
       }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [uid, days, refresh]);
+    } catch (err) {
+      if (!signal.aborted) {
+        setRequestError(getApiErrorMessage(err, "Не успяхме да заредим статистиката. Опитай отново."));
+        setData(null);
+      }
+    } finally {
+      if (!signal.aborted) setSettledKey(requestKey);
+    }
+  }, [uid, days, requestKey]);
+  useInitialLoad(request);
 
   const baseSeries = (data?.series?.views_by_day ?? [])
     .map((x) => ({ date: String(x.d ?? ""), views: Number(x.c ?? 0) }))
@@ -161,7 +151,7 @@ const AdminAnalyticsCardPage: React.FC = () => {
           >
             Зареждане на статистиката…
           </div>
-        ) : data ? (
+        ) : uid && data ? (
           <>
             <section
               className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4"

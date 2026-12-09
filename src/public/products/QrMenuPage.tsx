@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import PageLoader from "../../components/PageLoader";
 import { getPublicSections, type SiteSection } from "../../api/siteContent";
 import QrMenuDemoSection from "../../features/qr-menu/components/QrMenuDemoSection";
 import QrMenuAdminSection from "../../features/qr-menu/components/QrMenuAdminSection";
@@ -158,19 +159,7 @@ const QrMenuPage: React.FC = () => {
   }, [retryCount]);
 
   if (loadState === "loading") {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-[65vh] items-center justify-center bg-[#0b0e0c] px-5 text-white"
-        style={{ fontFamily: '"Red Hat Text", system-ui, sans-serif' }}
-      >
-        <div className="flex items-center gap-3 text-sm font-semibold text-white/70">
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/20 border-t-[#35d47b]" />
-          Зареждане на QR менюто...
-        </div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (loadState === "error") {

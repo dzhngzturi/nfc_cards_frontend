@@ -1,6 +1,7 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import { getApiValidationErrorMessage } from "../api/errors";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -52,22 +53,28 @@ export default function AdminCategoriesPage() {
   const [form, setForm] = useState<CategoryForm>(emptyForm);
   const [editorOpen, setEditorOpen] = useState(false);
 
-  const loadCategories = useCallback(async () => {
-    try {
-      const data = await getAdminCategories();
-      setCategories(data);
-    } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback((signal?: AbortSignal) => {
+    return getAdminCategories()
+      .then((data) => {
+        if (signal?.aborted) return;
+        setCategories(data);
+      })
+      .catch((err: unknown) => {
+        if (signal?.aborted) return;
+        toast.error(
+          getApiValidationErrorMessage(err, "Възникна грешка. Опитай отново."),
+        );
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, []);
 
-  useEffect(() => {
-    void loadCategories();
-  }, [loadCategories]);
+  useInitialLoad(request);
+
+  const loadCategories = useCallback(() => {
+    return request();
+  }, [request]);
 
   function openCreate() {
     setEditing(null);
@@ -515,7 +522,9 @@ export default function AdminCategoriesPage() {
         danger
         loading={deleting}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
+        onConfirm={() => {
+          if (deleteTarget) void handleDelete(deleteTarget);
+        }}
       />
     </div>
   );

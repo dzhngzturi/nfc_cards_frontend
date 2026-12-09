@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 
-import { fetchProducts, type Product } from "../../api/products";
-
-import api from "../../api/client";
+import { useProducts } from "../../hooks/useProducts";
+import PageLoader from "../../components/PageLoader";
 
 import { getPublicSections, type SiteSection } from "../../api/siteContent";
 
@@ -25,6 +24,9 @@ import {
   Wifi,
   Zap,
 } from "lucide-react";
+
+import { resolveAssetUrl } from "../../utils/assetUrl";
+import { formatEURFromCents } from "@/utils/formatPrice";
 
 const features = [
   {
@@ -120,11 +122,11 @@ const cmsImage = (content: CmsContent, key: string, fallback: string) =>
 const QrCardPage: React.FC = () => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const [catalog, setCatalog] = useState<Product[]>([]);
-
-  const [catalogLoading, setCatalogLoading] = useState(true);
-
-  const [catalogError, setCatalogError] = useState(false);
+  const {
+    products: catalog,
+    loading: catalogLoading,
+    error: catalogError,
+  } = useProducts();
 
   const [cms, setCms] = useState<SiteSection[] | null>(null);
   const [cmsLoading, setCmsLoading] = useState(true);
@@ -134,7 +136,10 @@ const QrCardPage: React.FC = () => {
     let active = true;
     getPublicSections("qr-digitalcard")
       .then((sections) => {
-        if (active) setCms(sections);
+        if (active) {
+          if (Array.isArray(sections)) setCms(sections);
+          else setCmsError(true);
+        }
       })
       .catch(() => {
         if (active) setCmsError(true);
@@ -171,53 +176,8 @@ const QrCardPage: React.FC = () => {
 
   const cta = section("qr_card_cta");
 
-  useEffect(() => {
-    let active = true;
-
-    fetchProducts()
-      .then((items) => {
-        if (active) setCatalog(Array.isArray(items) ? items : []);
-      })
-
-      .catch(() => {
-        if (active) setCatalogError(true);
-      })
-
-      .finally(() => {
-        if (active) setCatalogLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const assetUrl = (path?: string | null) => {
-    if (!path) return "";
-    if (/^https?:\/\//i.test(path)) return path;
-    const base = (
-      api.defaults.baseURL ||
-      import.meta.env.VITE_API_BASE_URL ||
-      import.meta.env.VITE_API_URL ||
-      ""
-    )
-      .replace(/\/api\/?$/, "")
-      .replace(/\/$/, "");
-    return base ? `${base}/${path.replace(/^\//, "")}` : path;
-  };
-
-  if (cmsLoading) {
-    return (
-      <main
-        className="flex min-h-[70vh] items-center justify-center bg-[#f8faf6]"
-        aria-busy="true"
-      >
-        <div
-          className="h-9 w-9 animate-spin rounded-full border-4 border-[#dce9dd] border-t-[#4a9c62]"
-          aria-label="Зареждане"
-        />
-      </main>
-    );
+  if (cmsLoading || (visible("qr_card_catalog") && catalogLoading)) {
+    return <PageLoader />;
   }
 
   return (
@@ -641,9 +601,7 @@ const QrCardPage: React.FC = () => {
               )}
             </p>
 
-            {catalogLoading ? (
-              <p className="mt-10 text-[#657168]">Зареждане на продуктите…</p>
-            ) : catalogError ? (
+            {catalogError ? (
               <p className="mt-10 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-800">
                 Неуспешно зареждане от API. Провери връзката с Laravel.
               </p>
@@ -662,7 +620,7 @@ const QrCardPage: React.FC = () => {
                       <div className="aspect-[85.6/54] overflow-hidden bg-[#eef3ed]">
                         {variant.images?.front ? (
                           <img
-                            src={assetUrl(variant.images.front)}
+                            src={resolveAssetUrl(variant.images.front)}
                             alt={`${product.name} ${variant.name}`}
                             loading="lazy"
                             className="h-full w-full object-cover"
@@ -688,7 +646,7 @@ const QrCardPage: React.FC = () => {
                         )}
 
                         <div className="mt-5 text-2xl font-black">
-                          {(variant.price_cents / 100).toFixed(2)} €
+                          {formatEURFromCents(variant.price_cents)}
                         </div>
 
                         <Link

@@ -1,10 +1,11 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { useConfirmation } from "@/hooks/useConfirmation";
 import { formatPrice as money } from "../utils/formatPrice";
 import { formatFullDateTime as date } from "../utils/formatDate";
 import { getApiErrorMessage } from "../api/errors";
 import { adminActions, hasPermission, useAuth } from "../context/auth";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -149,31 +150,33 @@ export default function AdminOrderDetailsPage() {
   const orderId = Number(id);
   const confirmation = useConfirmation();
   const [order, setOrder] = useState<AdminOrder | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!Number.isSafeInteger(orderId) || orderId <= 0) {
-      setFailed(true);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+  const requestKey = JSON.stringify([String(orderId), revision]);
+  const valid = Number.isSafeInteger(orderId) && orderId > 0;
+  const loading = valid && settledKey !== requestKey;
+  const request = useCallback(async (signal: AbortSignal) => {
+    if (!valid) return;
     try {
-      setOrder(await getAdminOrder(orderId));
+      const result = await getAdminOrder(orderId);
+      if (signal.aborted) return;
+      setOrder(result);
       setFailed(false);
     } catch (error) {
+      if (signal.aborted) return;
       setFailed(true);
       toast.error(getApiErrorMessage(error, "Възникна грешка при заявката."));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setSettledKey(requestKey);
     }
-  }, [orderId]);
+  }, [orderId, requestKey, valid]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useInitialLoad(request);
+
+  const load = () => setRevision((value) => value + 1);
 
   async function changeStatus(next: OrderStatus, confirmed = false) {
     if (!order || busy) return;
@@ -274,7 +277,7 @@ export default function AdminOrderDetailsPage() {
         <Loader2 className="animate-spin" size={18} /> Зареждане на поръчката...
       </div>
     );
-  if (failed || !order)
+  if (!valid || failed || !order)
     return (
       <div className="space-y-4">
         <p>Поръчката не може да бъде заредена.</p>

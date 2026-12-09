@@ -8,6 +8,7 @@ import PublicLayout from "./public/PublicLayout";
 import CardStandaloneLayout from "./public/CardStandaloneLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
 import HomePage from "./public/HomePage";
+import PageLoader from "./components/PageLoader";
 
 // Public card
 const PublicCardPage = lazy(() => import("./pages/PublicCardPage"));
@@ -96,23 +97,6 @@ const AdminSubscriptionsPage = lazy(
 const AdminNotificationsPage = lazy(
   () => import("./pages/AdminNotificationsPage"),
 );
-
-function PageLoader() {
-  return (
-    <div
-      role="status"
-      className="flex min-h-[50vh] items-center justify-center"
-    >
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-200 border-t-black" />
-
-        <span className="text-sm font-medium text-neutral-500">
-          Зареждане...
-        </span>
-      </div>
-    </div>
-  );
-}
 
 const App: React.FC = () => {
   return (

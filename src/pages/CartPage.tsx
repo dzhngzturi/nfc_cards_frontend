@@ -2,42 +2,34 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
-import { fetchProducts, type Product } from "@/api/products";
+import { useProducts } from "@/hooks/useProducts";
+import PageLoader from "@/components/PageLoader";
 import {
   getCart,
   removeFromCart,
   updateCartQuantity,
   type CartItem,
 } from "@/features/commerce/cart";
-
-const money = (cents: number) => `${(cents / 100).toFixed(2)} €`;
+import { formatEURFromCents } from "@/utils/formatPrice";
+import {
+  resolveCartRows,
+  calculateCartTotal,
+  areCartRowsValid,
+  calculateCartQuantity,
+} from "@/features/commerce/cartPricing";
 
 export default function CartPage() {
   const navigate = useNavigate();
-  const [items, setItems] = React.useState<CartItem[]>(() => getCart());
-  const [products, setProducts] = React.useState<Product[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
 
-  React.useEffect(() => {
-    let active = true;
-    fetchProducts()
-      .then((data) => {
-        if (active) setProducts(data);
-      })
-      .catch(() => {
-        if (active)
-          setError(
-            "Не успяхме да заредим актуалните цени. Опитай отново по-късно.",
-          );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [items, setItems] = React.useState<CartItem[]>(() => getCart());
+
+  const { products, loading, error: productsError } = useProducts();
+
+  const [actionError, setActionError] = React.useState("");
+
+  const error = productsError
+    ? "Не успяхме да заредим актуалните цени. Опитай отново по-късно."
+    : actionError;
 
   React.useEffect(() => {
     const refresh = () => setItems(getCart());
@@ -49,32 +41,19 @@ export default function CartPage() {
     };
   }, []);
 
-  const rows = items.map((item) => {
-    const product = products.find((p) => p.id === item.product_id);
-    const variant = product?.variants?.find(
-      (v) => v.id === item.product_variant_id,
-    );
-    const valid = Boolean(
-      product && (item.product_variant_id === null || variant),
-    );
-    const unitPrice = valid
-      ? (variant?.price_cents ?? product!.price_cents)
-      : null;
-    return { item, product, variant, unitPrice };
-  });
-  const allValid =
-    !loading && !error && rows.every((row) => row.unitPrice !== null);
-  const total = rows.reduce(
-    (sum, row) => sum + (row.unitPrice ?? 0) * row.item.quantity,
-    0,
-  );
+  const rows = resolveCartRows(items, products);
+
+  const allValid = !loading && !error && areCartRowsValid(rows);
+
+  const total = calculateCartTotal(rows);
+  const totalQuantity = calculateCartQuantity(items);
 
   function changeQuantity(item: CartItem, next: number) {
     try {
       updateCartQuantity(item.cart_item_id, next);
-      setError("");
+      setActionError("");
     } catch (e) {
-      setError(
+      setActionError(
         e instanceof Error ? e.message : "Неуспешна промяна на количеството.",
       );
     }
@@ -83,14 +62,16 @@ export default function CartPage() {
   function remove(id: string) {
     try {
       removeFromCart(id);
-      setError("");
+      setActionError("");
     } catch (e) {
-      setError(
+      setActionError(
         e instanceof Error ? e.message : "Неуспешно премахване на продукта.",
       );
     }
   }
-
+  if (items.length > 0 && loading) {
+    return <PageLoader />;
+  }
   return (
     <main className="min-h-screen bg-[#f7f7f5] px-4 py-10 text-[#111] sm:px-6">
       <div className="mx-auto max-w-5xl">
@@ -134,7 +115,7 @@ export default function CartPage() {
         ) : (
           <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_300px]">
             <section className="space-y-3">
-              {rows.map(({ item, product, variant, unitPrice }) => (
+              {rows.map(({ item, product, variant, unitPrice, lineTotal }) => (
                 <article
                   key={item.cart_item_id}
                   className="rounded-2xl border border-neutral-200 bg-white p-5"
@@ -164,11 +145,9 @@ export default function CartPage() {
                         </p>
                       )}
                       <p className="mt-2 font-medium">
-                        {loading
-                          ? "Зареждане на цена…"
-                          : unitPrice === null
-                            ? "Цената не е налична"
-                            : `${money(unitPrice)} / бр.`}
+                        {unitPrice === null
+                          ? "Цената не е налична"
+                          : `${formatEURFromCents(unitPrice)} / бр.`}
                       </p>
                     </div>
                     <button
@@ -205,9 +184,7 @@ export default function CartPage() {
                       </button>
                     </div>
                     <strong>
-                      {unitPrice === null
-                        ? "—"
-                        : money(unitPrice * item.quantity)}
+                      {lineTotal === null ? "—" : formatEURFromCents(lineTotal)}
                     </strong>
                   </div>
                 </article>
@@ -217,13 +194,11 @@ export default function CartPage() {
               <h2 className="text-xl font-semibold">Обобщение</h2>
               <div className="mt-5 flex justify-between text-neutral-600">
                 <span>Артикули</span>
-                <span>
-                  {items.reduce((sum, item) => sum + item.quantity, 0)}
-                </span>
+                <span>{totalQuantity}</span>
               </div>
               <div className="mt-4 flex justify-between border-t pt-4 text-lg font-bold">
                 <span>Общо</span>
-                <span>{allValid ? money(total) : "—"}</span>
+                <span>{allValid ? formatEURFromCents(total) : "—"}</span>
               </div>
               <p className="mt-3 text-xs text-neutral-500">
                 Окончателната цена се потвърждава от сървъра при поръчка.

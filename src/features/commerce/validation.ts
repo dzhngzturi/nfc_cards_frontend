@@ -1,0 +1,90 @@
+
+import type { OrderDraft, ProductCustomization } from "./types";
+
+export const MAX_QUANTITY = 100;
+
+export function isRecord(
+    value: unknown,
+): value is Record<string, unknown> {
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value)
+    );
+}
+
+export function isPositiveInteger(
+    value: unknown,
+): value is number {
+    return (
+        typeof value === "number" &&
+        Number.isSafeInteger(value) &&
+        value > 0
+    );
+}
+
+export function isValidQuantity(
+    value: unknown,
+): value is number {
+    return isPositiveInteger(value) && value <= MAX_QUANTITY;
+}
+
+export function isCustomization(
+    value: unknown,
+): value is ProductCustomization {
+    if (!isRecord(value)) return false;
+
+    if (value.type === "none") {
+        return value.data === null;
+    }
+
+    if (!isRecord(value.data)) return false;
+
+    const data = value.data;
+
+    if (value.type === "nfc_card") {
+        return (
+            typeof data.full_name === "string" &&
+            typeof data.company === "string" &&
+            typeof data.font_size_name === "number" &&
+            Number.isFinite(data.font_size_name) &&
+            typeof data.font_size_company === "number" &&
+            Number.isFinite(data.font_size_company) &&
+            (data.font_color === "white" ||
+                data.font_color === "black") &&
+            (data.back_logo_url === undefined ||
+                typeof data.back_logo_url === "string") &&
+            (data.back_logo_path === undefined ||
+                typeof data.back_logo_path === "string")
+        );
+    }
+
+    if (value.type === "review") {
+        return (
+            typeof data.business_name === "string" &&
+            typeof data.destination_url === "string" &&
+            (data.logo_url === undefined ||
+                typeof data.logo_url === "string") &&
+            (data.logo_path === undefined ||
+                typeof data.logo_path === "string")
+        );
+    }
+
+    return false;
+}
+
+export function isOrderDraft(
+    value: unknown,
+): value is OrderDraft {
+    if (!isRecord(value)) return false;
+
+    return (
+        isPositiveInteger(value.product_id) &&
+        typeof value.product_slug === "string" &&
+        value.product_slug.trim().length > 0 &&
+        (value.product_variant_id === null ||
+            isPositiveInteger(value.product_variant_id)) &&
+        isValidQuantity(value.quantity) &&
+        isCustomization(value.customization)
+    );
+}

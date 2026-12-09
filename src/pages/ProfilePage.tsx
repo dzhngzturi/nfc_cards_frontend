@@ -1,6 +1,6 @@
 // src/pages/ProfilePage.tsx
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import api from "../api/client";
 
@@ -298,22 +298,19 @@ const ProfilePage: React.FC = () => {
 
   const activePointerIdRef = useRef<number | null>(null);
 
-  const fullNameLockedRef = useRef(false);
+  const [fullNameLocked, setFullNameLocked] = useState(false);
 
   /* ------------------ LOAD PROFILE ------------------ */
 
-  const loadProfile = async (silent = false) => {
-    if (!silent) setLoading(true);
-
-    setError(null);
-
-    try {
-      const res = await api.get<
+  const loadProfile = useCallback((silent = false, signal?: AbortSignal) => {
+    return api.get<
         Omit<Profile, "mode"> & {
           mode: Mode | "direct" | null;
         }
-      >("/profile");
+      >("/profile", { signal }).then((res) => {
 
+      if (signal?.aborted) return;
+      setError(null);
       const p = res.data;
 
       const mode: Mode =
@@ -321,10 +318,11 @@ const ProfilePage: React.FC = () => {
 
       const hasName = !!String(res.data.full_name || "").trim();
 
-      if (hasName) fullNameLockedRef.current = true;
+      if (hasName) setFullNameLocked(true);
 
       setProfile({ ...res.data, mode });
-    } catch (err) {
+    }).catch((err: unknown) => {
+      if (signal?.aborted) return;
       console.error("Error loading profile", err);
 
       setError("Грешка при зареждане на профила.");
@@ -332,14 +330,16 @@ const ProfilePage: React.FC = () => {
       setProfile(null);
 
       toast.error("Грешка при зареждане на профила.", { id: "profile-load" });
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
+    }).finally(() => {
+      if (!silent && !signal?.aborted) setLoading(false);
+    });
+  }, []);
 
   useEffect(() => {
-    loadProfile();
-  }, []);
+    const controller = new AbortController();
+    void loadProfile(false, controller.signal);
+    return () => controller.abort();
+  }, [loadProfile]);
 
   const handleChange = <K extends keyof Profile>(
     field: K,
@@ -651,7 +651,6 @@ const ProfilePage: React.FC = () => {
 
   const avatarPosition = profile.avatar_position ?? 50;
 
-  const fullNameLocked = fullNameLockedRef.current;
 
   const toggleCoverMove = () => {
     setEditingCoverPosition((prev) => {

@@ -1,50 +1,43 @@
 import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { getPublicSections, type SiteSection } from "../../../api/siteContent";
+import type { SiteSection } from "../../../api/siteContent";
 
-export default function HeroSection() {
-  const [section, setSection] = useState<SiteSection | null>(null);
-  useEffect(() => {
-    let mounted = true;
-    getPublicSections()
-      .then((items) => {
-        if (mounted)
-          setSection(items.find((item) => item.key === "hero") ?? null);
-      })
-      .catch(() => {
-        /* Preserve original content if API is unavailable. */
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-  const content = section?.content ?? {};
+type HeroSectionProps = {
+  content?: SiteSection["content"];
+};
+
+export default function HeroSection({ content = {} }: HeroSectionProps) {
   const video =
     typeof content.video_url === "string"
       ? content.video_url
       : "/videos/turitech-banner.mp4";
+
   const eyebrow =
     typeof content.eyebrow === "string" ? content.eyebrow : "TURITECH NFC";
+
   const heading =
     typeof content.heading === "string"
       ? content.heading
       : "Визитка от ново поколение.";
+
   const buttonText =
     typeof content.button_text === "string"
       ? content.button_text
       : "Разгледай визитката";
+
   const buttonUrl =
     typeof content.button_url === "string" &&
     content.button_url.startsWith("/") &&
     !content.button_url.startsWith("//")
       ? content.button_url
       : "/products/qr-digitalcard";
+
   return (
     <section
       className="relative isolate h-[100svh] min-h-[520px] w-full overflow-hidden bg-[#101b19] text-white"
       aria-label="TURITECH NFC дигитална визитка"
     >
       <video
+        key={video}
         className="absolute inset-0 h-full w-full object-cover object-center"
         autoPlay
         muted

@@ -1,3 +1,4 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import AdminTableState from "../components/admin/AdminTableState";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 // src/pages/admin/AdminAnalyticsPage.tsx
@@ -114,7 +115,8 @@ const AdminAnalyticsPage: React.FC = () => {
   const [sortKey, setSortKey] = React.useState<SortKey>("views");
   const [sortDir, setSortDir] = React.useState<SortDir>("desc");
 
-  const [loading, setLoading] = React.useState(true);
+  const [settledKey, setSettledKey] = React.useState<string | null>(null);
+  const [revision, setRevision] = React.useState(0);
   const [error, setError] = React.useState("");
   const [overview, setOverview] = React.useState<AdminOverviewResponse | null>(
     null,
@@ -124,9 +126,11 @@ const AdminAnalyticsPage: React.FC = () => {
     null,
   );
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const requestKey = JSON.stringify([days, qDebounced, page, sortKey, sortDir, revision]);
+  const valid = true;
+  const loading = valid && settledKey !== requestKey;
+  const request = React.useCallback(async (signal: AbortSignal) => {
+    if (!valid) return;
     try {
       const [o, c] = await Promise.all([
         fetchAdminAnalyticsOverview(days),
@@ -138,9 +142,12 @@ const AdminAnalyticsPage: React.FC = () => {
           dir: sortDir,
         }),
       ]);
+      if (signal.aborted) return;
+      setError("");
       setOverview(o);
       setCardsData(c);
     } catch (err) {
+      if (signal.aborted) return;
       console.error("Admin analytics load failed:", err);
       setError(
         getApiErrorMessage(
@@ -149,13 +156,13 @@ const AdminAnalyticsPage: React.FC = () => {
         ),
       );
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setSettledKey(requestKey);
     }
-  }, [days, qDebounced, page, sortKey, sortDir]);
+  }, [days, qDebounced, page, sortKey, sortDir, requestKey, valid]);
 
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  useInitialLoad(request);
+
+  const load = () => setRevision((value) => value + 1);
 
   const toggleSort = (key: SortKey) => {
     setPage(1);

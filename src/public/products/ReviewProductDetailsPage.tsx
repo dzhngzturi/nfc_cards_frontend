@@ -68,11 +68,12 @@ const products: ReviewProduct[] = [
 ];
 const ReviewProductDetailsPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
+  return <ReviewProductDetails key={slug} slug={slug} />;
+};
+
+function ReviewProductDetails({ slug }: { slug?: string }) {
   const item = products.find((p) => p.slug === slug);
   const [zoom, setZoom] = React.useState(false);
-  React.useEffect(() => {
-    setZoom(false);
-  }, [slug]);
   if (!item)
     return (
       <main className="mx-auto max-w-5xl px-5 py-24">
@@ -241,5 +242,5 @@ const ReviewProductDetailsPage: React.FC = () => {
       )}
     </main>
   );
-};
+}
 export default ReviewProductDetailsPage;

@@ -1,4 +1,5 @@
 import React from "react";
+import { useImagePreview } from "@/hooks/useImagePreview";
 import { Check, ImagePlus, Link2, ShoppingBag, X } from "lucide-react";
 
 type Platform = "google-tripadvisor" | "instagram" | "facebook";
@@ -45,7 +46,11 @@ function validLink(value: string, hosts: string[]) {
     return false;
   }
 }
-const ReviewProductPersonalization: React.FC<Props> = ({
+const ReviewProductPersonalization: React.FC<Props> = (props) => (
+  <ReviewProductPersonalizationForm key={props.platform} {...props} />
+);
+
+const ReviewProductPersonalizationForm: React.FC<Props> = ({
   platform,
   productName,
   productImage,
@@ -53,26 +58,10 @@ const ReviewProductPersonalization: React.FC<Props> = ({
   const [business, setBusiness] = React.useState("");
   const [destination, setDestination] = React.useState("");
   const [logo, setLogo] = React.useState<File | null>(null);
-  const [logoPreview, setLogoPreview] = React.useState("");
+  const logoPreview = useImagePreview(logo);
   const [showPreview, setShowPreview] = React.useState(false);
   const [error, setError] = React.useState("");
   const config = fields[platform];
-  React.useEffect(() => {
-    setBusiness("");
-    setDestination("");
-    setLogo(null);
-    setShowPreview(false);
-    setError("");
-  }, [platform]);
-  React.useEffect(() => {
-    if (!logo) {
-      setLogoPreview("");
-      return;
-    }
-    const objectUrl = URL.createObjectURL(logo);
-    setLogoPreview(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [logo]);
   const preview = () => {
     if (!business.trim()) {
       setError("Въведи име на бизнеса.");

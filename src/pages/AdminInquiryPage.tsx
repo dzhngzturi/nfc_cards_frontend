@@ -1,3 +1,4 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 // src/pages/admin/AdminInquiryPage.tsx
 import React from "react";
 import { formatDateTime } from "../utils/formatDate";
@@ -20,7 +21,7 @@ const AdminInquiryPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
-  const [loading, setLoading] = React.useState(true);
+  const [settledKey, setSettledKey] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [data, setData] = React.useState<AdminInquiry | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
@@ -31,23 +32,25 @@ const AdminInquiryPage: React.FC = () => {
 
   const inquiryId = Number(id);
 
-  const load = React.useCallback(async () => {
-    if (!inquiryId) return;
-    setLoading(true);
-    setErr(null);
+  const requestKey = String(inquiryId);
+  const valid = Number.isSafeInteger(inquiryId) && inquiryId > 0;
+  const loading = valid && settledKey !== requestKey;
+  const request = React.useCallback(async (signal: AbortSignal) => {
+    if (!valid) return;
     try {
       const res = await fetchAdminInquiry(inquiryId);
+      if (signal.aborted) return;
+      setErr(null);
       setData(res.inquiry);
     } catch (e: unknown) {
+      if (signal.aborted) return;
       setErr(getApiErrorMessage(e, "Неуспешно зареждане на запитването."));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setSettledKey(requestKey);
     }
-  }, [inquiryId]);
+  }, [inquiryId, requestKey, valid]);
 
-  React.useEffect(() => {
-    load();
-  }, [load]);
+  useInitialLoad(request);
 
   const setStatus = async (status: InquiryStatus) => {
     if (!data) return;

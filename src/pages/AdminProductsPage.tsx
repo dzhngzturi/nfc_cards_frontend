@@ -1,6 +1,7 @@
+import { useInitialLoad } from "../hooks/useInitialLoad";
 import { formatPrice } from "../utils/formatPrice";
 import { getApiValidationErrorMessage } from "../api/errors";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowDown,
@@ -33,27 +34,28 @@ export default function AdminProductsPage() {
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      const [productData, categoryData] = await Promise.all([
-        getAdminProducts(),
-        getAdminCategories(),
-      ]);
-
-      setProducts(productData);
-      setCategories(categoryData);
-    } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback((signal?: AbortSignal) => {
+    return Promise.all([getAdminProducts(), getAdminCategories()])
+      .then((data) => {
+        if (signal?.aborted) return;
+        setProducts(data[0]);
+        setCategories(data[1]);
+      })
+      .catch((err: unknown) => {
+        if (signal?.aborted) return;
+        toast.error(
+          getApiValidationErrorMessage(err, "Възникна грешка. Опитай отново."),
+        );
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useInitialLoad(request);
+  const load = useCallback(() => {
+    return request();
+  }, [request]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();

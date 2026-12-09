@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { fetchProducts, type Product, type Variant } from "../../api/products";
+import { formatEURFromCents } from "../../utils/formatPrice";
 
 type CatalogContent = {
   eyebrow?: string;
@@ -153,7 +154,7 @@ export default function HomeCatalogEditor({ content, onChange }: Props) {
               </p>
               <p className="truncate text-[11px] text-[#777]">
                 {choice
-                  ? `${choice.variant.name} · ${(choice.variant.price_cents / 100).toFixed(2)} €`
+                  ? `${choice.variant.name} · ${formatEURFromCents(choice.variant.price_cents)}`
                   : "Моделът не е намерен в каталога"}
               </p>
             </div>
@@ -197,7 +198,7 @@ export default function HomeCatalogEditor({ content, onChange }: Props) {
           {available.map(({ product, variant }) => (
             <option key={variant.id} value={variant.id}>
               {product.name} — {variant.name} (
-              {(variant.price_cents / 100).toFixed(2)} €)
+              {formatEURFromCents(variant.price_cents)})
             </option>
           ))}
         </select>

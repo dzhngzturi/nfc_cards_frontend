@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useInitialLoad } from "../hooks/useInitialLoad";
+import { useCallback, useState, type FormEvent } from "react";
 import { getApiErrorMessage } from "../api/errors";
 import {
   getAdminStaff,
@@ -48,26 +49,28 @@ export default function AdminStaffPage() {
     staff: Staff;
     action: "status" | "delete";
   } | null>(null);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await getAdminStaff();
-      setStaff(data.staff);
-      setAvailable(data.available_permissions);
-    } catch (e) {
-      setError(
-        getApiErrorMessage(
-          e,
-          "Операцията не беше изпълнена. Проверете връзката и опитайте отново.",
-        ),
-      );
-    } finally {
-      setLoading(false);
-    }
+  const request = useCallback((signal?: AbortSignal) => {
+    return getAdminStaff()
+      .then((data) => {
+        if (signal?.aborted) return;
+        setStaff(data.staff);
+        setAvailable(data.available_permissions);
+      })
+      .catch((err: unknown) => {
+        if (signal?.aborted) return;
+        setError(getApiErrorMessage(err, "Операцията не беше изпълнена. Проверете връзката и опитайте отново."));
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+
+  useInitialLoad(request);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    return request();
+  }, [request]);
   function open(
     next: "create" | "edit" | "permissions",
     item: Staff | null = null,

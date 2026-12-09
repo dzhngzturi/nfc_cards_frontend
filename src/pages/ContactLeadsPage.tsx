@@ -95,7 +95,7 @@ const internationalPhone = (phone: string) => {
 
 const ContactLeadsPage: React.FC = () => {
   const [leads, setLeads] = useState<ContactLead[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
@@ -108,6 +108,8 @@ const ContactLeadsPage: React.FC = () => {
   const [deleteError, setDeleteError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const requestId = useRef(0);
+  const requestKey = JSON.stringify([page, debouncedSearch, refreshKey]);
+  const loading = settledKey !== requestKey;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -120,18 +122,16 @@ const ContactLeadsPage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [search, debouncedSearch]);
 
-  const fetchLeads = useCallback(async () => {
+  const fetchLeads = useCallback(() => {
     const id = ++requestId.current;
-    setLoading(true);
-    setError("");
-    try {
-      const response = await api.get<LeadsResponse>("/dashboard/leads", {
+    return api.get<LeadsResponse>("/dashboard/leads", {
         params: {
           page,
           ...(debouncedSearch ? { search: debouncedSearch } : {}),
         },
-      });
+      }).then((response) => {
       if (id !== requestId.current) return;
+      setError("");
       const result = response.data;
       const maxPage = Math.max(1, result.last_page ?? 1);
       if (page > maxPage) {
@@ -142,15 +142,15 @@ const ContactLeadsPage: React.FC = () => {
       setPage(result.current_page ?? page);
       setLastPage(maxPage);
       setTotal(result.total ?? 0);
-    } catch {
+    }).catch(() => {
       if (id !== requestId.current) return;
       setLeads([]);
       setTotal(0);
       setError("Неуспешно зареждане на получените контакти.");
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
-  }, [page, debouncedSearch]);
+    }).finally(() => {
+      if (id === requestId.current) setSettledKey(requestKey);
+    });
+  }, [page, debouncedSearch, requestKey]);
 
   useEffect(() => {
     void fetchLeads();
@@ -293,7 +293,7 @@ const ContactLeadsPage: React.FC = () => {
           </div>
         </div>
 
-        {error && (
+        {!loading && error && (
           <div className="m-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             {error}
           </div>
