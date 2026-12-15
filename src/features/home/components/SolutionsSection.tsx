@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { homeSolutions } from "../data/solutions";
@@ -59,7 +60,7 @@ export default function SolutionsSection({
               aria-label={`Разгледай категория ${item.title}`}
             >
               <img
-                src={item.image}
+                src={resolveAssetUrl(item.image)}
                 alt={item.title}
                 loading="lazy"
                 className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-700 group-hover:scale-105"

@@ -22,6 +22,18 @@ describe("resolveAssetUrl", () => {
     expect(resolveAssetUrl(input)).toBe(expected);
   });
 
+  it.each([
+    "/storage/categories/category.png",
+    "/storage/products/variant-back.webp",
+    "/storage/site-media/images/section.webp",
+    "/storage/site-media/videos/section.mp4",
+  ])("resolves catalog and CMS media %s without changing stored values", (path) => {
+    const record = { image_url: path };
+    api.defaults.baseURL = "https://api.example.com/api";
+    expect(resolveAssetUrl(record.image_url)).toBe(`https://api.example.com${path}`);
+    expect(record.image_url).toBe(path);
+  });
+
   it("uses the current backend base", () => {
     api.defaults.baseURL = "https://api.example.com/api";
     expect(resolveAssetUrl("/storage/a.png")).toBe("https://api.example.com/storage/a.png");

@@ -187,11 +187,11 @@ const QrReviewPage: React.FC = () => {
             <div className="relative">
               <div className="absolute -right-16 -top-12 h-56 w-56 rounded-full bg-[#c4e6b4] opacity-70 blur-3xl" />
               <img
-                src={txt(
+                src={resolveAssetUrl(txt(
                   "review_hero",
                   "image_url",
                   "/reviews/reviews-hero.webp",
-                )}
+                ))}
                 alt="Телефон сканира QR стойка за Google и TripAdvisor отзиви"
                 className="relative w-full rounded-[30px] object-cover shadow-[0_25px_80px_rgba(20,40,20,.12)]"
               />

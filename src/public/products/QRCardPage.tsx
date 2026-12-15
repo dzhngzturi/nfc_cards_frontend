@@ -117,7 +117,7 @@ const cmsArray = <T,>(content: CmsContent, key: string, fallback: T[]): T[] =>
   Array.isArray(content[key]) ? (content[key] as T[]) : fallback;
 
 const cmsImage = (content: CmsContent, key: string, fallback: string) =>
-  cmsText(content, key, fallback);
+  resolveAssetUrl(cmsText(content, key, fallback));
 
 const QrCardPage: React.FC = () => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -544,7 +544,7 @@ const QrCardPage: React.FC = () => {
               >
                 <div className="overflow-hidden bg-[#eef3ed]">
                   <img
-                    src={p.image}
+                    src={resolveAssetUrl(p.image)}
                     alt={p.title}
                     loading="lazy"
                     className="aspect-[4/3] w-full object-cover transition duration-500 group-hover:scale-105"

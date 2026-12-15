@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -228,7 +229,7 @@ export default function FeaturedProductsEditor({ content, onChange }: Props) {
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100">
                       {product.image ? (
                         <img
-                          src={product.image}
+                          src={resolveAssetUrl(product.image)}
                           alt=""
                           className="h-full w-full object-cover"
                         />

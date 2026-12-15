@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Check } from "lucide-react";
@@ -84,8 +85,8 @@ export default function FeaturedProductsSection({
             {product.video ? (
               <video
                 key={product.video}
-                src={product.video}
-                poster={product.image}
+                src={resolveAssetUrl(product.video)}
+                poster={resolveAssetUrl(product.image)}
                 autoPlay
                 muted
                 loop
@@ -97,7 +98,7 @@ export default function FeaturedProductsSection({
             ) : (
               <img
                 key={product.image}
-                src={product.image}
+                src={resolveAssetUrl(product.image)}
                 alt={product.title}
                 loading="lazy"
                 className="mx-auto aspect-square w-full max-w-[480px] object-contain"

@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Solution } from "../data/solutions";
@@ -18,7 +19,7 @@ export default function SolutionCard({ solution, index }: Props) {
         {/* Използваме flex и по-гъвкава височина, а с object-contain гарантираме, че цялата графика се вижда */}
         <div className="relative h-[360px] sm:h-[420px] lg:h-[480px] w-full overflow-hidden bg-[#121a16] flex items-center justify-center p-4">
           <img
-            src={solution.image}
+            src={resolveAssetUrl(solution.image)}
             alt={solution.title}
             loading="lazy"
             className="max-h-full max-w-full object-contain object-center transition-transform duration-700 group-hover:scale-105"

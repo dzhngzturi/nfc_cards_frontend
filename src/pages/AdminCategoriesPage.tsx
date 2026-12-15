@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useInitialLoad } from "../hooks/useInitialLoad";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import { getApiValidationErrorMessage } from "../api/errors";
@@ -283,7 +284,7 @@ export default function AdminCategoriesPage() {
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f5f5f3]">
                   {category.image_url ? (
                     <img
-                      src={category.image_url}
+                      src={resolveAssetUrl(category.image_url)}
                       alt={category.name}
                       className="h-full w-full object-cover"
                     />
@@ -442,7 +443,7 @@ export default function AdminCategoriesPage() {
 
                 {form.image_url && (
                   <img
-                    src={form.image_url}
+                    src={resolveAssetUrl(form.image_url)}
                     alt="Преглед"
                     className="mb-3 h-40 w-full rounded-xl bg-[#f5f5f3] object-contain"
                   />

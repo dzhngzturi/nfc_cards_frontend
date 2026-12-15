@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useInitialLoad } from "../hooks/useInitialLoad";
 import { formatPrice } from "../utils/formatPrice";
 import { getApiValidationErrorMessage } from "../api/errors";
@@ -227,7 +228,7 @@ export default function AdminProductsPage() {
                   <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f5f5f3]">
                     {firstImage ? (
                       <img
-                        src={firstImage}
+                        src={resolveAssetUrl(firstImage)}
                         alt={product.name}
                         className="h-full w-full object-contain"
                       />

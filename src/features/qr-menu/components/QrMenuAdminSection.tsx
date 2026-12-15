@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Expand, X } from "lucide-react";
 
@@ -200,7 +201,7 @@ export default function QrMenuAdminSection({ content = {} }: Props) {
                 aria-label={`Увеличи екран: ${screen.title}`}
               >
                 <img
-                  src={screen.image}
+                  src={resolveAssetUrl(screen.image)}
                   alt={`Реална снимка от административния панел: ${screen.title}`}
                   className="block h-auto w-full"
                   loading="lazy"
@@ -272,7 +273,7 @@ export default function QrMenuAdminSection({ content = {} }: Props) {
           </div>
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
             <img
-              src={screen.image}
+              src={resolveAssetUrl(screen.image)}
               alt={`Увеличен екран: ${screen.title}`}
               className="max-h-full max-w-full object-contain"
             />

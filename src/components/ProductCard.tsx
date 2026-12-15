@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import React from "react";
 import { Link } from "react-router-dom";
 
@@ -17,7 +18,7 @@ const ProductCard: React.FC<Props> = ({ image, title, description, url }) => {
       {/* IMAGE */}
       <div className="w-full h-48 overflow-hidden rounded-t-2xl bg-white">
         <img
-          src={image}
+          src={resolveAssetUrl(image)}
           alt={title}
           className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
         />

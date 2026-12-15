@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { useConfirmation } from "@/hooks/useConfirmation";
 import { getApiValidationErrorMessage } from "../api/errors";
@@ -498,7 +499,7 @@ export default function AdminProductEditorPage() {
                   <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-lg bg-[#f5f5f3]">
                     {variant.images?.front ? (
                       <img
-                        src={variant.images.front}
+                        src={resolveAssetUrl(variant.images.front)}
                         alt={variant.name}
                         className="h-full w-full object-contain"
                       />
@@ -606,7 +607,7 @@ export default function AdminProductEditorPage() {
 
                   {variantForm[side] && (
                     <img
-                      src={variantForm[side]}
+                      src={resolveAssetUrl(variantForm[side])}
                       alt={side}
                       className="mb-3 h-36 w-full rounded-xl bg-white object-contain"
                     />
