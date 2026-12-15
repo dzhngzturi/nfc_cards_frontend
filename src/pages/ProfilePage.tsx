@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import api from "../api/client";
+import { resolveAssetUrl } from "@/utils/assetUrl";
 
 import ImageEditorModal from "../components/ImageEditorModal";
 
@@ -63,27 +64,6 @@ type UploadResponse = {
   profile?: Profile;
 };
 
-/* ------------------ URL RESOLVER ------------------- */
-
-const resolveImageUrl = (raw?: string | null): string | null => {
-  if (!raw) return null;
-
-  if (
-    raw.startsWith("http://") ||
-    raw.startsWith("https://") ||
-    raw.startsWith("data:")
-  ) {
-    return raw;
-  }
-
-  const apiBase = api.defaults.baseURL || "";
-
-  const backendBase = apiBase.replace(/\/api\/?$/, "");
-
-  const clean = raw.replace(/^\/+/, "").replace(/^storage\//, "");
-
-  return `${backendBase}/storage/${clean}`;
-};
 
 const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
@@ -632,9 +612,9 @@ const ProfilePage: React.FC = () => {
     );
   }
 
-  const avatarSrc = resolveImageUrl(profile.avatar_url);
+  const avatarSrc = resolveAssetUrl(profile.avatar_url);
 
-  const coverSrc = resolveImageUrl(profile.cover_image_url);
+  const coverSrc = resolveAssetUrl(profile.cover_image_url);
 
   const initials =
     profile.full_name

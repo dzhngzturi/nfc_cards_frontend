@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { getApiValidationErrorMessage } from "../../api/errors";
@@ -55,7 +56,7 @@ export default function MediaUploader({
       {value ? (
         <div className="overflow-hidden rounded-xl border border-[#e9e9e6]">
           <img
-            src={value}
+            src={resolveAssetUrl(value)}
             alt="Преглед на снимката"
             className="h-40 w-full object-cover"
           />

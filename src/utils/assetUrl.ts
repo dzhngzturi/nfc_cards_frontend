@@ -1,17 +1,24 @@
 import api from "@/api/client";
 
+/** Resolve media for display only; never persist the resolved URL. */
 export function resolveAssetUrl(path?: string | null): string {
-    if (!path) return "";
+  const value = path?.trim();
+  if (!value) return "";
 
-    if (/^(https?:\/\/|blob:|data:|\/\/)/i.test(path)) {
-        return path;
-    }
+  if (/^(https?:\/\/|blob:|data:|\/\/)/i.test(value)) {
+    return value;
+  }
 
-    const base = String(api.defaults.baseURL || "")
-        .replace(/\/api\/?$/, "")
-        .replace(/\/$/, "");
+  const clean = value.replace(/^\/+/, "");
+  const storagePath = /^(avatars|covers)\//.test(clean)
+    ? `storage/${clean}`
+    : clean;
 
-    return base
-        ? `${base}/${path.replace(/^\/+/, "")}`
-        : path;
+  if (!storagePath.startsWith("storage/")) return value;
+
+  const base = String(api.defaults.baseURL || "")
+    .replace(/\/+$/, "")
+    .replace(/\/api$/, "");
+
+  return `${base}/${storagePath}`;
 }

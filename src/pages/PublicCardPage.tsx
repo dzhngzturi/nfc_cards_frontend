@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import api from "../api/client";
+import { resolveAssetUrl } from "@/utils/assetUrl";
 
 import LeaveContactModal from "../components/LeaveContactModal";
 
@@ -88,25 +89,6 @@ type PublicCardResponse = {
   profile: PublicProfile | null;
 };
 
-const resolveImageUrl = (raw?: string | null): string | null => {
-  if (!raw) return null;
-
-  if (
-    raw.startsWith("http://") ||
-    raw.startsWith("https://") ||
-    raw.startsWith("data:")
-  ) {
-    return raw;
-  }
-
-  const apiBase = api.defaults.baseURL || "";
-
-  const backendBase = apiBase.replace(/\/api\/?$/, "");
-
-  const clean = raw.replace(/^\/+/, "").replace(/^storage\//, "");
-
-  return `${backendBase}/storage/${clean}`;
-};
 
 const normalizeUrl = (raw: string) => {
   const trimmed = (raw || "").trim();
@@ -390,9 +372,9 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
 
   const exchangeLocked = isExchange && !exchangeUnlocked;
 
-  const avatarSrc = resolveImageUrl(profile.avatar_url);
+  const avatarSrc = resolveAssetUrl(profile.avatar_url);
 
-  const coverSrc = resolveImageUrl(profile.cover_image_url ?? null);
+  const coverSrc = resolveAssetUrl(profile.cover_image_url ?? null);
 
   const coverPosition = profile.cover_position ?? 50;
 
