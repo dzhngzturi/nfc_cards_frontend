@@ -1,4 +1,3 @@
-
 import api from "./client";
 
 export type PaymentMethod =
@@ -15,6 +14,7 @@ export type CreateOrderItem = {
 };
 
 export type CreateOrderPayload = {
+  idempotency_key: string;
   customer_name: string;
   customer_email: string;
   customer_phone: string;
@@ -36,7 +36,14 @@ export type CreatedOrder = {
 export async function createOrder(
   payload: CreateOrderPayload,
 ): Promise<CreatedOrder> {
-  const { data } = await api.post("/orders", payload);
+  const { idempotency_key, ...body } = payload;
+
+  const { data } = await api.post("/orders", body, {
+    headers: {
+      "Idempotency-Key": idempotency_key,
+    },
+  });
+
   return data.order as CreatedOrder;
 }
 

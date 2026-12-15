@@ -40,29 +40,7 @@ import {
   AdminStatusFilters,
 } from "../components/admin/AdminListControls";
 
-const generateUUID = (): string => {
-  const bytes = new Uint8Array(16);
-
-  crypto.getRandomValues(bytes);
-
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
-
-  return [
-    hex.slice(0, 4).join(""),
-
-    hex.slice(4, 6).join(""),
-
-    hex.slice(6, 8).join(""),
-
-    hex.slice(8, 10).join(""),
-
-    hex.slice(10, 16).join(""),
-  ].join("-");
-};
+import { generateUUID } from "../utils/uuid";
 
 const AdminSubscriptionsPage: React.FC = () => {
   const { user } = useAuth();
@@ -70,7 +48,13 @@ const AdminSubscriptionsPage: React.FC = () => {
   const canRenew = hasPermission(user, ...adminActions.renewSubscription);
   const [profiles, setProfiles] = useState<Profile[]>([]);
 
-  const { search, setSearch, query: debouncedSearch, page, setPage } = usePaginatedSearch();
+  const {
+    search,
+    setSearch,
+    query: debouncedSearch,
+    page,
+    setPage,
+  } = usePaginatedSearch();
 
   const [lastPage, setLastPage] = useState(1);
 
@@ -106,33 +90,40 @@ const AdminSubscriptionsPage: React.FC = () => {
 
   // GET: зареждане на абонаментите
 
-  const loadProfiles = useCallback(async (signal?: AbortSignal) => {
-    const version = ++requestVersion.current;
+  const loadProfiles = useCallback(
+    async (signal?: AbortSignal) => {
+      const version = ++requestVersion.current;
 
-    setLoading(true);
+      setLoading(true);
 
-    setError("");
+      setError("");
 
-    try {
-      const result = await getAdminSubscriptions(page, filter, debouncedSearch);
+      try {
+        const result = await getAdminSubscriptions(
+          page,
+          filter,
+          debouncedSearch,
+        );
 
-      if (signal?.aborted || version !== requestVersion.current) return;
+        if (signal?.aborted || version !== requestVersion.current) return;
 
-      setProfiles(result.data || []);
+        setProfiles(result.data || []);
 
-      setLastPage(result.last_page || 1);
+        setLastPage(result.last_page || 1);
 
-      setStatistics(result.statistics ?? null);
-    } catch (err) {
-      if (signal?.aborted || version !== requestVersion.current) return;
+        setStatistics(result.statistics ?? null);
+      } catch (err) {
+        if (signal?.aborted || version !== requestVersion.current) return;
 
-      setError(errorMessage(err, "Възникна грешка при зареждането."));
-    } finally {
-      if (!signal?.aborted && version === requestVersion.current) {
-        setLoading(false);
+        setError(errorMessage(err, "Възникна грешка при зареждането."));
+      } finally {
+        if (!signal?.aborted && version === requestVersion.current) {
+          setLoading(false);
+        }
       }
-    }
-  }, [page, debouncedSearch, filter]);
+    },
+    [page, debouncedSearch, filter],
+  );
 
   useInitialLoad(loadProfiles);
 
@@ -338,24 +329,27 @@ const AdminSubscriptionsPage: React.FC = () => {
               <tbody className="divide-y divide-zinc-100">
                 {loading ? (
                   <AdminTableState colSpan={5}>
-                      Зареждане на абонаментите...
-                    </AdminTableState>
+                    Зареждане на абонаментите...
+                  </AdminTableState>
                 ) : error ? (
-                  <AdminTableState colSpan={5} className="px-5 py-12 text-center text-red-600">
-                      {error}
+                  <AdminTableState
+                    colSpan={5}
+                    className="px-5 py-12 text-center text-red-600"
+                  >
+                    {error}
 
-                      <button
-                        type="button"
-                        onClick={() => void loadProfiles()}
-                        className="ml-3 font-semibold underline"
-                      >
-                        Опитай отново
-                      </button>
-                    </AdminTableState>
+                    <button
+                      type="button"
+                      onClick={() => void loadProfiles()}
+                      className="ml-3 font-semibold underline"
+                    >
+                      Опитай отново
+                    </button>
+                  </AdminTableState>
                 ) : profiles.length === 0 ? (
                   <AdminTableState colSpan={5}>
-                      Няма намерени клиентски профили.
-                    </AdminTableState>
+                    Няма намерени клиентски профили.
+                  </AdminTableState>
                 ) : (
                   profiles.map((profile) => {
                     const historyOpen = showHistory === profile.id;
@@ -536,11 +530,23 @@ const AdminSubscriptionsPage: React.FC = () => {
               </span>
 
               <div className="flex gap-2">
-                <AdminPaginationButton direction="previous" page={page} lastPage={lastPage} setPage={setPage} className="rounded-lg border border-zinc-200 px-4 py-2 disabled:opacity-40">
+                <AdminPaginationButton
+                  direction="previous"
+                  page={page}
+                  lastPage={lastPage}
+                  setPage={setPage}
+                  className="rounded-lg border border-zinc-200 px-4 py-2 disabled:opacity-40"
+                >
                   Назад
                 </AdminPaginationButton>
 
-                <AdminPaginationButton direction="next" page={page} lastPage={lastPage} setPage={setPage} className="rounded-lg border border-zinc-200 px-4 py-2 disabled:opacity-40">
+                <AdminPaginationButton
+                  direction="next"
+                  page={page}
+                  lastPage={lastPage}
+                  setPage={setPage}
+                  className="rounded-lg border border-zinc-200 px-4 py-2 disabled:opacity-40"
+                >
                   Напред
                 </AdminPaginationButton>
               </div>

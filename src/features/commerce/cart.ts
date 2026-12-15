@@ -12,6 +12,8 @@ import {
   MAX_QUANTITY,
 } from "./validation";
 
+import { generateUUID } from "../../utils/uuid";
+
 const CART_STORAGE_KEY = "turitech_cart_v1";
 const MAX_CART_LINES = 100;
 
@@ -95,19 +97,6 @@ function writeCart(items: CartItem[]): void {
   }
 }
 
-function newItemId(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-
-  return `${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2)}`;
-}
-
 export function getCart(): CartItem[] {
   return readCart();
 }
@@ -127,7 +116,7 @@ export function addToCart(draft: OrderDraft): CartItem {
 
   const item: CartItem = {
     ...draft,
-    cart_item_id: newItemId(),
+    cart_item_id: generateUUID(),
   };
 
   writeCart([...items, item]);

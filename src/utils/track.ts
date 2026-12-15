@@ -1,10 +1,11 @@
 import api from "../api/client";
+import { generateUUID } from "./uuid";
 
 const getSessionId = () => {
   const key = "card_session_id";
   let v = localStorage.getItem(key);
   if (!v) {
-    v = (crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).toString();
+    v = generateUUID();
     localStorage.setItem(key, v);
   }
   return v;

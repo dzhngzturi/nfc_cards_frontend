@@ -1,4 +1,9 @@
 import React from "react";
+import { isAxiosError } from "axios";
+import {
+  getOrCreateOrderKey,
+  clearPendingOrderKey,
+} from "@/features/commerce/orderIdempotency";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, ShieldCheck, Truck, Landmark } from "lucide-react";
 import {
@@ -142,6 +147,7 @@ export default function CartCheckoutPage() {
     setSubmitting(true);
     try {
       const payload: CreateOrderPayload = {
+        idempotency_key: getOrCreateOrderKey(),
         currency: "EUR",
         payment_method: paymentMethod,
         customer_name: name.trim(),
@@ -164,12 +170,30 @@ export default function CartCheckoutPage() {
       }
       try {
         clearCart();
+        clearPendingOrderKey(payload.idempotency_key);
       } catch (err) {
         console.error("Cart cleanup failed", err);
       }
       navigate(`/order-success/${orderId}`, { replace: true });
     } catch (error: unknown) {
       console.error(error);
+
+      if (isAxiosError(error) && error.response?.status === 409) {
+        setSubmitError(
+          "Има конфликт с предишна заявка. Възстанови първоначалните данни или се свържи с нас, преди да направиш нова поръчка.",
+        );
+        return;
+      }
+
+      if (
+        isAxiosError(error) &&
+        (!error.response || error.response.status >= 500)
+      ) {
+        setSubmitError(
+          "Не получихме потвърждение от сървъра. Поръчката може да е записана. Опитай отново със същите данни.",
+        );
+        return;
+      }
 
       setSubmitError(
         getApiValidationErrorMessage(
@@ -226,6 +250,7 @@ export default function CartCheckoutPage() {
                   <Input
                     id={`cart-checkout-${key}`}
                     value={value}
+                    disabled={submitting}
                     onChange={(e) => setter(e.target.value)}
                     placeholder={placeholder}
                     aria-invalid={attempted && !!errors[key]}
@@ -261,6 +286,7 @@ export default function CartCheckoutPage() {
                     >
                       <input
                         type="radio"
+                        disabled={submitting}
                         name="payment_method"
                         value={option.value}
                         checked={paymentMethod === option.value}
