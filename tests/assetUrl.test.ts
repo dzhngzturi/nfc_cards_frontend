@@ -34,6 +34,11 @@ describe("resolveAssetUrl", () => {
     expect(record.image_url).toBe(path);
   });
 
+  it.each(["/storage/uploads/tmp/logo.png", "/storage/orders/42/logos/logo.webp"])("resolves order media %s", (path) => {
+    api.defaults.baseURL = "https://api.example.com/api";
+    expect(resolveAssetUrl(path)).toBe(`https://api.example.com${path}`);
+  });
+
   it("uses the current backend base", () => {
     api.defaults.baseURL = "https://api.example.com/api";
     expect(resolveAssetUrl("/storage/a.png")).toBe("https://api.example.com/storage/a.png");

@@ -80,7 +80,7 @@ const ProductCustomizePage: React.FC = () => {
   const isReview = Boolean(product && !product.variants?.length);
   const backPreview =
     useImagePreview(draft.logoBackFile) ??
-    (draft.logoBackFile ? null : (savedCardLogo?.url ?? null));
+    (draft.logoBackFile ? null : (resolveAssetUrl(savedCardLogo?.url) || null));
   React.useEffect(() => {
     let mounted = true;
     (async () => {
@@ -107,7 +107,7 @@ const ProductCustomizePage: React.FC = () => {
           saved?.customization.type === "nfc_card" &&
             saved.customization.data.back_logo_url
             ? {
-                url: resolveAssetUrl(saved.customization.data.back_logo_url),
+                url: saved.customization.data.back_logo_url,
                 path: saved.customization.data.back_logo_path,
               }
             : null,
@@ -116,7 +116,7 @@ const ProductCustomizePage: React.FC = () => {
           saved?.customization.type === "review" &&
             saved.customization.data.logo_url
             ? {
-                url: resolveAssetUrl(saved.customization.data.logo_url),
+                url: saved.customization.data.logo_url,
                 path: saved.customization.data.logo_path ?? "",
               }
             : null,
@@ -169,7 +169,7 @@ const ProductCustomizePage: React.FC = () => {
       throw new Error("Сървърът не върна адрес на каченото лого.");
     }
     return {
-      url: resolveAssetUrl(response.data.url),
+      url: response.data.url,
       path: response.data.path,
     };
   }
