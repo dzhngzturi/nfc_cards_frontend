@@ -6,6 +6,7 @@ import {
   getAdminUsers,
   createAdminUser,
   deleteAdminUser,
+  updateAdminUserStatus,
   type AdminUser,
 } from "../api/adminUsers";
 import ConfirmModal from "../components/ui/ConfirmModal";
@@ -14,6 +15,8 @@ import { isAdministrativeRole, type Role } from "../context/auth";
 import { AdminStatCards } from "../components/admin/AdminListControls";
 import { formatDate } from "../utils/formatDate";
 import { RefreshCw, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { useConfirmation } from "../hooks/useConfirmation";
+import { getApiErrorMessage } from "../api/errors";
 
 const inputClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-100";
@@ -27,8 +30,9 @@ const AdminUsersPage: React.FC = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [creating, setCreating] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const confirmation = useConfirmation();
+  const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -103,10 +107,45 @@ const AdminUsersPage: React.FC = () => {
       setSuccess("Потребителят е изтрит успешно.");
     } catch (err) {
       console.error(err);
-      setError("Грешка при изтриване на потребителя.");
+      setError(getApiErrorMessage(err, "Грешка при изтриване на потребителя."));
     } finally {
       setDeletingId(null);
-      setPendingDelete(null);
+    }
+  };
+
+  const handleStatusChange = async (user: AdminUser) => {
+    if (updatingStatusId !== null || deletingId !== null) return;
+
+    const nextStatus = !user.is_active;
+
+    setError("");
+    setSuccess("");
+    setUpdatingStatusId(user.id);
+
+    try {
+      await updateAdminUserStatus(user.id, nextStatus);
+
+      setUsers((current) =>
+        current.map((item) =>
+          item.id === user.id ? { ...item, is_active: nextStatus } : item,
+        ),
+      );
+
+      setSuccess(
+        nextStatus
+          ? "Потребителят е активиран успешно."
+          : "Потребителят е деактивиран успешно.",
+      );
+    } catch (err) {
+      console.error(err);
+      setError(
+        getApiErrorMessage(
+          err,
+          "Грешка при промяна на статуса на потребителя.",
+        ),
+      );
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -292,6 +331,7 @@ const AdminUsersPage: React.FC = () => {
                 <tr>
                   <th className="px-5 py-3.5 font-medium">Потребител</th>
                   <th className="px-5 py-3.5 font-medium">Роля</th>
+                  <th className="px-5 py-3.5 font-medium">Статус</th>
                   <th className="px-5 py-3.5 font-medium">Създаден</th>
                   <th className="px-5 py-3.5 text-right font-medium">
                     Действия
@@ -300,13 +340,13 @@ const AdminUsersPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {loading ? (
-                  <AdminTableState colSpan={4}>
-                      Зареждане на потребителите...
-                    </AdminTableState>
+                  <AdminTableState colSpan={5}>
+                    Зареждане на потребителите...
+                  </AdminTableState>
                 ) : filteredUsers.length === 0 ? (
-                  <AdminTableState colSpan={4}>
-                      Няма намерени потребители.
-                    </AdminTableState>
+                  <AdminTableState colSpan={5}>
+                    Няма намерени потребители.
+                  </AdminTableState>
                 ) : (
                   filteredUsers.map((user) => (
                     <tr
@@ -332,22 +372,85 @@ const AdminUsersPage: React.FC = () => {
                               : "Потребител"}
                         </span>
                       </td>
+                      <td className="px-5 py-4">
+                        <span
+                          className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${
+                            user.is_active
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-red-200 bg-red-50 text-red-700"
+                          }`}
+                        >
+                          {user.is_active ? "Активен" : "Деактивиран"}
+                        </span>
+                      </td>
+
                       <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-500">
                         {formatDate(user.created_at, true)}
                       </td>
+
                       <td className="px-5 py-4 text-right">
-                        <button
-                          type="button"
-                          disabled={
-                            deletingId !== null ||
-                            isAdministrativeRole(user.role)
-                          }
-                          onClick={() => setPendingDelete(user)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <Trash2 size={14} />{" "}
-                          {deletingId === user.id ? "Изтриване..." : "Изтрий"}
-                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            disabled={
+                              updatingStatusId !== null ||
+                              deletingId !== null ||
+                              user.role !== "user"
+                            }
+                            onClick={() =>
+                              confirmation.request(
+                                user.is_active
+                                  ? `Сигурни ли сте, че искате да деактивирате ${user.name}? Достъпът до акаунта и публичната визитка ще бъде спрян. Данните и срокът на абонамента остават непроменени.`
+                                  : `Сигурни ли сте, че искате да активирате ${user.name}?`,
+                                () => handleStatusChange(user),
+                                user.is_active,
+                                {
+                                  title: user.is_active
+                                    ? "Деактивиране на потребител"
+                                    : "Активиране на потребител",
+                                  confirmText: user.is_active
+                                    ? "Деактивирай"
+                                    : "Активирай",
+                                },
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                              user.is_active
+                                ? "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+                                : "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50"
+                            }`}
+                          >
+                            {updatingStatusId === user.id
+                              ? "Обработка..."
+                              : user.is_active
+                                ? "Деактивирай"
+                                : "Активирай"}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={
+                              deletingId !== null ||
+                              updatingStatusId !== null ||
+                              isAdministrativeRole(user.role)
+                            }
+                            onClick={() =>
+                              confirmation.request(
+                                `Сигурни ли сте, че искате да изтриете ${user.name} (${user.email})?`,
+                                () => handleDelete(user),
+                                true,
+                                {
+                                  title: "Изтриване на потребител",
+                                  confirmText: "Изтрий",
+                                },
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Trash2 size={14} />{" "}
+                            {deletingId === user.id ? "Изтриване..." : "Изтрий"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -357,22 +460,7 @@ const AdminUsersPage: React.FC = () => {
           </div>
         </section>
       </div>
-      <ConfirmModal
-        open={pendingDelete !== null}
-        title="Изтриване на потребител"
-        description={
-          pendingDelete
-            ? `Сигурни ли сте, че искате да изтриете ${pendingDelete.name} (${pendingDelete.email})?`
-            : undefined
-        }
-        confirmText="Изтрий"
-        danger
-        loading={deletingId !== null}
-        onClose={() => setPendingDelete(null)}
-        onConfirm={() => {
-          if (pendingDelete) void handleDelete(pendingDelete);
-        }}
-      />
+      <ConfirmModal {...confirmation.modalProps} />
     </div>
   );
 };

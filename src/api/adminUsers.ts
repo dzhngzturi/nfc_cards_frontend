@@ -1,3 +1,4 @@
+
 import api from "./client";
 import type { Role } from "../context/auth";
 
@@ -6,6 +7,7 @@ export type AdminUser = {
   name: string;
   email: string;
   role: Role;
+  is_active: boolean;
   created_at: string | null;
 };
 
@@ -15,8 +17,20 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
   return data.users;
 }
 
-export async function createAdminUser(payload: { name: string; email: string; password: string; role: Role }) {
+export async function createAdminUser(payload: {
+  name: string;
+  email: string;
+  password: string;
+  role: Role;
+}) {
   await api.post("/admin/users", payload);
+}
+
+export async function updateAdminUserStatus(
+  id: number,
+  is_active: boolean,
+): Promise<void> {
+  await api.patch(`/admin/users/${id}/status`, { is_active });
 }
 
 export async function deleteAdminUser(id: number) {
