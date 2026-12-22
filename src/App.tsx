@@ -30,10 +30,6 @@ const ContactLeadsPage = lazy(() => import("./pages/ContactLeadsPage"));
 // Product marketing pages
 const QrReviewPage = lazy(() => import("./public/products/QrReviewPage"));
 
-const ReviewProductDetailsPage = lazy(
-  () => import("./public/products/ReviewProductDetailsPage"),
-);
-
 const QrMenuPage = lazy(() => import("./public/products/QrMenuPage"));
 
 const QrCardPage = lazy(() => import("./public/products/QRCardPage"));
@@ -112,10 +108,6 @@ const App: React.FC = () => {
             <Route path="/" element={<HomePage />} />
 
             <Route path="/products/qr-review" element={<QrReviewPage />} />
-            <Route
-              path="/products/qr-review/:slug"
-              element={<ReviewProductDetailsPage />}
-            />
             <Route path="/products/qr-menu" element={<QrMenuPage />} />
             <Route path="/products/qr-digitalcard" element={<QrCardPage />} />
             <Route path="/product/:slug" element={<ProductDetailsPage />} />

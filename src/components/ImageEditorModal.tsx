@@ -1,149 +1,169 @@
-// src/components/ImageEditorModal.tsx
 import React, { useEffect, useRef, useState } from "react";
+import Cropper, { type Area } from "react-easy-crop";
+
+import { cropImage } from "@/utils/imageCrop";
+import { Button } from "@/components/ui/button";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
 
 type Props = {
   file: File;
-  variant?: "avatar" | "cover"; // avatar = кръг, cover = банер
-  initialPosition?: number; // 0–100 (% по височина)
+  variant?: "avatar" | "cover";
+  initialPosition?: number;
   onClose: () => void;
-  onSave: (result: { file: File; position: number }) => void;
+  onSave: (result: { file: File; position: number }) => void | Promise<void>;
 };
-
-const clamp = (val: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, val));
 
 const ImageEditorModal: React.FC<Props> = ({
   file,
   variant = "avatar",
-  initialPosition = 50, // по средата
   onClose,
   onSave,
 }) => {
-  const previewRef = useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = useState(initialPosition); // 0–100 %
+  const [imageUrl, setImageUrl] = useState("");
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const maskRef = useRef<HTMLDivElement | null>(null);
-  const drag = useRef({
-    active: false,
-    startY: 0,
-    startPos: 50,
-    maskHeight: 1,
-  });
+  const croppedAreaRef = useRef<Area | null>(null);
 
   useEffect(() => {
     const url = URL.createObjectURL(file);
-    const preview = previewRef.current;
 
-    if (preview) {
-      preview.style.backgroundImage = `url("${url}")`;
-    }
+    setImageUrl(url);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    croppedAreaRef.current = null;
 
-    return () => {
-      if (preview) {
-        preview.style.backgroundImage = "";
-      }
-
-      URL.revokeObjectURL(url);
-    };
+    return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const startDrag = (e: React.MouseEvent | React.TouchEvent) => {
-    if (e.cancelable) {
-      e.preventDefault();
+  const handleSave = async () => {
+    if (saving || !croppedAreaRef.current) return;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const croppedFile = await cropImage(
+        file,
+        croppedAreaRef.current,
+        variant,
+      );
+
+      await onSave({
+        file: croppedFile,
+        position: 50,
+      });
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Грешка при обработка на снимката.",
+      );
+    } finally {
+      setSaving(false);
     }
-
-    drag.current.active = true;
-
-    const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
-    drag.current.startY = clientY;
-    drag.current.startPos = position;
-    drag.current.maskHeight =
-      maskRef.current?.getBoundingClientRect().height || 1;
   };
-
-  const duringDrag = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!drag.current.active) return;
-
-    const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
-    const delta = clientY - drag.current.startY; // px
-    const deltaPercent = (delta / drag.current.maskHeight) * 100;
-
-    const next = clamp(drag.current.startPos + deltaPercent, 0, 100);
-    setPosition(next);
-  };
-
-  const endDrag = () => {
-    drag.current.active = false;
-  };
-
-  const handleSave = () => {
-    onSave({ file, position });
-  };
-
-  const maskClass =
-    variant === "avatar" ? "w-32 h-32 rounded-full" : "w-full h-48 rounded-xl";
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60">
-      <div className="bg-slate-900 text-slate-50 rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6 relative">
-        {/* Close */}
-        <button
-          onClick={onClose}
-          className="absolute top-3 right-3 text-slate-400 hover:text-white"
-        >
-          ✕
-        </button>
+    <Dialog
+      open={true}
+      onOpenChange={(next) => {
+        if (!next && !saving) onClose();
+      }}
+    >
+      <DialogContent
+        className="w-[calc(100%-2rem)] max-w-md max-h-[95dvh] overflow-y-auto rounded-2xl border-zinc-200 bg-white text-zinc-950 [&>button:last-child]:hidden"
+        onEscapeKeyDown={(event) => {
+          if (saving) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          event.preventDefault();
+        }}
+        aria-busy={saving}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {variant === "avatar"
+              ? "Редактиране на профилна снимка"
+              : "Редактиране на корица"}
+          </DialogTitle>
 
-        <h2 className="text-sm font-semibold mb-4">
-          Премести снимката с мишка / пръст
-        </h2>
+          <DialogDescription className="text-zinc-600">
+            Позиционирай снимката според предпочитанията си.
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* MASK + BACKGROUND IMAGE */}
         <div
-          ref={maskRef}
-          className={`${maskClass} overflow-hidden bg-slate-800 border border-slate-700 mx-auto`}
+          className="relative h-[260px] w-full overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
           style={{ touchAction: "none" }}
-          onMouseDown={startDrag}
-          onMouseMove={duringDrag}
-          onMouseUp={endDrag}
-          onMouseLeave={endDrag}
-          onTouchStart={startDrag}
-          onTouchMove={duringDrag}
-          onTouchEnd={endDrag}
         >
-          <div
-            ref={previewRef}
-            className="w-full h-full"
-            style={{
-              backgroundSize: "cover",
-              backgroundRepeat: "no-repeat",
-              backgroundPosition: `100% ${position}%`,
-            }}
-          />
+          {imageUrl && (
+            <Cropper
+              image={imageUrl}
+              crop={crop}
+              zoom={zoom}
+              minZoom={1}
+              maxZoom={5}
+              aspect={variant === "avatar" ? 1 : 21 / 6}
+              cropShape={variant === "avatar" ? "round" : "rect"}
+              showGrid={false}
+              restrictPosition={true}
+              zoomWithScroll={true}
+              onCropChange={setCrop}
+              onZoomChange={setZoom}
+              onCropComplete={(_, croppedAreaPixels) => {
+                croppedAreaRef.current = croppedAreaPixels;
+              }}
+              mediaProps={{
+                onError: () => {
+                  setError("Изображението не може да бъде прочетено.");
+                },
+              }}
+            />
+          )}
         </div>
 
-        <p className="text-[11px] text-slate-400 text-center mt-3">
-          Плъзни снимката нагоре/надолу, за да я позиционираш. Няма да има
-          празно място около кръга.
+        <p className="text-center text-xs leading-relaxed text-zinc-500">
+          Премести снимката във всички посоки. Увеличи или намали с два пръста
+          или с колелцето на мишката.
         </p>
 
-        <div className="flex justify-end gap-3 mt-4">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-slate-600 bg-slate-800 text-xs hover:bg-slate-700"
-          >
-            Cancel
-          </button>
+        {error && (
+          <p role="alert" className="text-center text-xs text-red-600">
+            {error}
+          </p>
+        )}
 
-          <button
-            onClick={handleSave}
-            className="px-5 py-2 rounded-lg bg-sky-500 text-xs font-semibold hover:bg-sky-400"
+        <DialogFooter className="gap-2 sm:space-x-0">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={onClose}
+            className="border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-100"
           >
-            Save
-          </button>
-        </div>
-      </div>
-    </div>
+            Отказ
+          </Button>
+
+          <Button
+            type="button"
+            disabled={saving || !imageUrl}
+            onClick={handleSave}
+            className="bg-zinc-900 text-white hover:bg-zinc-800"
+          >
+            {saving ? "Запазване..." : "Запази"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };
 

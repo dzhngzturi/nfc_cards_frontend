@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { getApiValidationErrorMessage } from "../../api/errors";
 import { uploadSiteImage } from "../../api/siteContent";
+import { validateImageFile } from "@/utils/imageOptimization";
 
 type MediaUploaderProps = {
   value?: string | null;
@@ -22,30 +23,32 @@ export default function MediaUploader({
   async function handleFile(file?: File) {
     if (!file) return;
 
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setError("Избери JPG, PNG или WebP изображение.");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Снимката трябва да е до 5 MB.");
-      return;
-    }
-
     setError("");
     setUploading(true);
 
     try {
+      validateImageFile(file);
+
       const url = await uploadSiteImage(file);
+
       onChange(url);
     } catch (err) {
       console.error(err);
+
       setError(
-        getApiValidationErrorMessage(err, "Грешка при качването на снимката."),
+        err instanceof Error && !("response" in err)
+          ? err.message
+          : getApiValidationErrorMessage(
+              err,
+              "Грешка при качването на снимката.",
+            ),
       );
     } finally {
       setUploading(false);
-      if (inputRef.current) inputRef.current.value = "";
+
+      if (inputRef.current) {
+        inputRef.current.value = "";
+      }
     }
   }
 
@@ -107,7 +110,7 @@ export default function MediaUploader({
       {error && <p className="text-xs text-red-600">{error}</p>}
 
       <p className="text-[11px] text-[#888]">
-        JPG, PNG или WebP • Максимум 5 MB
+        JPG, PNG или WebP • До 25 MB • Автоматична оптимизация
       </p>
     </div>
   );

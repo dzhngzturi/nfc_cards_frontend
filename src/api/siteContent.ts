@@ -1,4 +1,5 @@
 import api from "./client";
+import { optimizeImage } from "@/utils/imageOptimization";
 
 export type SectionType =
   | "hero"
@@ -126,14 +127,20 @@ export async function restoreSection(
   return data;
 }
 
-export async function uploadSiteImage(file: File): Promise<string> {
+export async function uploadSiteImage(
+  file: File,
+): Promise<string> {
+  const optimizedFile = await optimizeImage(file, "site");
+
   const formData = new FormData();
-  formData.append("file", file);
+
+  formData.append("file", optimizedFile);
+  formData.append("purpose", "site");
 
   const { data } = await api.post<{
     url: string;
     path: string;
-  }>("/uploads", formData);
+  }>("/admin/site/media", formData);
 
   return data.url;
 }

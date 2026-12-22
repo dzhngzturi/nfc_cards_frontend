@@ -17,6 +17,7 @@ import {
   FaViber,
 } from "react-icons/fa";
 import { SiRevolut } from "react-icons/si";
+import { optimizeImage, validateImageFile } from "@/utils/imageOptimization";
 
 /* ---------------------- TYPES ---------------------- */
 
@@ -63,10 +64,6 @@ type UploadResponse = {
 
   profile?: Profile;
 };
-
-
-const clamp = (v: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, v));
 
 /* ------------------ SOCIAL ICONS ------------------- */
 
@@ -244,75 +241,51 @@ const ProfilePage: React.FC = () => {
 
   const [dragCover, setDragCover] = useState(false);
 
-  // avatar crop modal
-
-  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
-
-  const [showAvatarEditor, setShowAvatarEditor] = useState(false);
-
+  const [pendingImage, setPendingImage] = useState<{
+    file: File;
+    variant: "avatar" | "cover";
+  } | null>(null);
   const avatarRef = useRef<HTMLInputElement | null>(null);
-
   const coverRef = useRef<HTMLInputElement | null>(null);
-
-  // drag на cover позиция (без модал)
-
-  const coverMaskRef = useRef<HTMLDivElement | null>(null);
-
-  const coverDrag = useRef({
-    active: false,
-
-    startY: 0,
-
-    startPos: 50,
-
-    height: 1,
-  });
-
-  const [editingCoverPosition, setEditingCoverPosition] = useState(false);
-
-  // пазим позицията при старт на "Move cover" за да знаем дали има промяна
-
-  const coverPosOnMoveStartRef = useRef<number | null>(null);
-
-  // пазим pointerId, за да не свършваме drag-а 5 пъти (pointerleave/cancel)
-
-  const activePointerIdRef = useRef<number | null>(null);
 
   const [fullNameLocked, setFullNameLocked] = useState(false);
 
   /* ------------------ LOAD PROFILE ------------------ */
 
   const loadProfile = useCallback((silent = false, signal?: AbortSignal) => {
-    return api.get<
+    return api
+      .get<
         Omit<Profile, "mode"> & {
           mode: Mode | "direct" | null;
         }
-      >("/profile", { signal }).then((res) => {
+      >("/profile", { signal })
+      .then((res) => {
+        if (signal?.aborted) return;
+        setError(null);
+        const p = res.data;
 
-      if (signal?.aborted) return;
-      setError(null);
-      const p = res.data;
+        const mode: Mode =
+          p.mode === "direct" ? "exchange" : p.mode || "standard";
 
-      const mode: Mode =
-        p.mode === "direct" ? "exchange" : p.mode || "standard";
+        const hasName = !!String(res.data.full_name || "").trim();
 
-      const hasName = !!String(res.data.full_name || "").trim();
+        if (hasName) setFullNameLocked(true);
 
-      if (hasName) setFullNameLocked(true);
+        setProfile({ ...res.data, mode });
+      })
+      .catch((err: unknown) => {
+        if (signal?.aborted) return;
+        console.error("Error loading profile", err);
 
-      setProfile({ ...res.data, mode });
-    }).catch((err: unknown) => {
-      if (signal?.aborted) return;
-      console.error("Error loading profile", err);
+        setError("Грешка при зареждане на профила.");
 
-      setError("Грешка при зареждане на профила.");
+        setProfile(null);
 
-      setProfile(null);
-
-      toast.error("Грешка при зареждане на профила.", { id: "profile-load" });
-    }).finally(() => {
-      if (!silent && !signal?.aborted) setLoading(false);
-    });
+        toast.error("Грешка при зареждане на профила.", { id: "profile-load" });
+      })
+      .finally(() => {
+        if (!silent && !signal?.aborted) setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -393,19 +366,21 @@ const ProfilePage: React.FC = () => {
   /* -------------------- AVATAR ----------------------- */
 
   const uploadAvatarFile = async (file: File, position?: number) => {
-    const form = new FormData();
-
-    form.append("avatar", file);
-
-    if (typeof position === "number") {
-      form.append("position", String(position));
-    }
-
     setUploadingAvatar(true);
 
     toast.loading("Качване на аватар...", { id: "avatar-upload" });
 
     try {
+      const optimizedFile = await optimizeImage(file, "avatar");
+
+      const form = new FormData();
+
+      form.append("avatar", optimizedFile);
+
+      if (typeof position === "number") {
+        form.append("position", String(position));
+      }
+
       const res = await api.post<UploadResponse>("/profile/avatar", form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
@@ -416,22 +391,35 @@ const ProfilePage: React.FC = () => {
     } catch (e) {
       console.error(e);
 
-      toast.error("Неуспешно качване на аватар.", { id: "avatar-upload" });
+      toast.error(
+        e instanceof Error && !("response" in e)
+          ? e.message
+          : "Неуспешно качване на аватар.",
+        { id: "avatar-upload" },
+      );
+      throw e;
     } finally {
       setUploadingAvatar(false);
     }
   };
 
+  const openImageEditor = (file: File, variant: "avatar" | "cover") => {
+    try {
+      validateImageFile(file);
+      setPendingImage({ file, variant });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Невалидно изображение.");
+    }
+  };
+
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files?.length) return;
-
-    const file = e.target.files[0];
-
-    setPendingAvatarFile(file);
-
-    setShowAvatarEditor(true);
+    const file = e.target.files?.[0];
 
     e.target.value = "";
+
+    if (!file) return;
+
+    openImageEditor(file, "avatar");
   };
 
   const removeAvatar = async () => {
@@ -458,46 +446,49 @@ const ProfilePage: React.FC = () => {
 
   /* --------------------- COVER ----------------------- */
 
-  const uploadCoverFile = async (file: File) => {
-    const form = new FormData();
-
-    form.append("cover", file);
-
+  const uploadCoverFile = async (file: File, position = 50) => {
     setUploadingCover(true);
 
-    toast.loading("Качване на cover снимка...", { id: "cover-upload" });
+    toast.loading("Качване на cover снимка...", {
+      id: "cover-upload",
+    });
 
     try {
+      const optimizedFile = await optimizeImage(file, "cover");
+
+      const form = new FormData();
+
+      form.append("cover", optimizedFile);
+      form.append("position", String(position));
+
       const res = await api.post<UploadResponse>("/profile/cover", form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
       if (res.data.profile) setProfile(res.data.profile);
 
-      toast.success("Cover снимката е качена.", { id: "cover-upload" });
+      toast.success("Cover снимката е качена.", {
+        id: "cover-upload",
+      });
     } catch (e) {
       console.error(e);
 
-      toast.error("Неуспешно качване на cover изображение.", {
-        id: "cover-upload",
-      });
+      toast.error(
+        e instanceof Error && !("response" in e)
+          ? e.message
+          : "Неуспешно качване на cover изображение.",
+        { id: "cover-upload" },
+      );
+      throw e;
     } finally {
       setUploadingCover(false);
     }
   };
 
   const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files?.length) return;
-
-    const file = e.target.files[0];
-
-    uploadCoverFile(file);
-
+    const file = e.target.files?.[0];
     e.target.value = "";
-
-    setEditingCoverPosition(false);
-
-    coverPosOnMoveStartRef.current = null;
+    if (file) openImageEditor(file, "cover");
   };
 
   const removeCover = async () => {
@@ -521,63 +512,7 @@ const ProfilePage: React.FC = () => {
       toast.error("Грешка при изтриване на cover изображение.", {
         id: "cover-remove",
       });
-    } finally {
-      setEditingCoverPosition(false);
-
-      coverPosOnMoveStartRef.current = null;
     }
-  };
-
-  /* ---- Drag за позиция на cover (само в edit режим) ---------- */
-
-  const startCoverDrag = (e: React.PointerEvent) => {
-    if (!editingCoverPosition) return;
-
-    if (!profile || !coverMaskRef.current) return;
-
-    const rect = coverMaskRef.current.getBoundingClientRect();
-
-    coverDrag.current.active = true;
-
-    coverDrag.current.height = rect.height;
-
-    coverDrag.current.startPos = profile.cover_position ?? 50;
-
-    coverDrag.current.startY = e.clientY;
-
-    activePointerIdRef.current = e.pointerId;
-
-    coverMaskRef.current.setPointerCapture(e.pointerId);
-  };
-
-  const duringCoverDrag = (e: React.PointerEvent) => {
-    if (!editingCoverPosition) return;
-
-    if (!coverDrag.current.active) return;
-
-    if (activePointerIdRef.current !== e.pointerId) return;
-
-    const delta = e.clientY - coverDrag.current.startY;
-
-    const deltaPercent = (delta / coverDrag.current.height) * 100;
-
-    const next = clamp(coverDrag.current.startPos + deltaPercent, 0, 100);
-
-    setProfile((prev) => (prev ? { ...prev, cover_position: next } : prev));
-  };
-
-  const endCoverDrag = (e: React.PointerEvent) => {
-    if (!editingCoverPosition) return;
-
-    if (!coverDrag.current.active) return;
-
-    if (activePointerIdRef.current !== e.pointerId) return;
-
-    coverDrag.current.active = false;
-
-    activePointerIdRef.current = null;
-
-    // ❌ тук НЕ пускаме toast (иначе ще е spam/dup)
   };
 
   const prevent = (e: React.SyntheticEvent) => {
@@ -630,45 +565,6 @@ const ProfilePage: React.FC = () => {
   const coverPosition = profile.cover_position ?? 50;
 
   const avatarPosition = profile.avatar_position ?? 50;
-
-
-  const toggleCoverMove = () => {
-    setEditingCoverPosition((prev) => {
-      const next = !prev;
-
-      if (next) {
-        // започваме move режим
-
-        coverPosOnMoveStartRef.current = profile.cover_position ?? 50;
-
-        toast.success(
-          'Move cover: дръпни нагоре/надолу, после натисни "Done".',
-
-          {
-            id: "cover-move-hint",
-          },
-        );
-      } else {
-        // приключваме move режим
-
-        const started = coverPosOnMoveStartRef.current;
-
-        const current = profile.cover_position ?? 50;
-
-        if (typeof started === "number" && Math.abs(current - started) >= 0.5) {
-          toast.success("Позицията е обновена ✅", { id: "cover-move-done" });
-        } else {
-          toast.dismiss("cover-move-done");
-        }
-
-        toast.dismiss("cover-move-hint");
-
-        coverPosOnMoveStartRef.current = null;
-      }
-
-      return next;
-    });
-  };
 
   return (
     <div className="min-h-[calc(100vh-80px)] bg-transparent px-0 py-4 text-[#171717] sm:px-6">
@@ -727,19 +623,11 @@ const ProfilePage: React.FC = () => {
 
             const file = e.dataTransfer.files?.[0];
 
-            if (file) uploadCoverFile(file);
+            if (file) openImageEditor(file, "cover");
           }}
         >
           {coverSrc ? (
-            <div
-              ref={coverMaskRef}
-              className={`absolute inset-0 ${editingCoverPosition ? "cursor-grab" : "cursor-default"}`}
-              style={{ touchAction: editingCoverPosition ? "none" : "auto" }}
-              onPointerDown={editingCoverPosition ? startCoverDrag : undefined}
-              onPointerMove={editingCoverPosition ? duringCoverDrag : undefined}
-              onPointerUp={editingCoverPosition ? endCoverDrag : undefined}
-              onPointerCancel={editingCoverPosition ? endCoverDrag : undefined}
-            >
+            <div className="absolute inset-0">
               <div
                 className="w-full h-full bg-cover bg-center"
                 style={{
@@ -752,12 +640,6 @@ const ProfilePage: React.FC = () => {
                   backgroundPosition: `50% ${coverPosition}%`,
                 }}
               />
-
-              {editingCoverPosition && (
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] px-3 py-1 rounded-full bg-black/60 text-white">
-                  Drag нагоре/надолу, после натисни "Done".
-                </div>
-              )}
             </div>
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center text-[#666666] text-sm px-4 text-center">
@@ -770,14 +652,11 @@ const ProfilePage: React.FC = () => {
               <>
                 <button
                   type="button"
-                  onClick={toggleCoverMove}
-                  className={`px-3 py-1 text-xs rounded shadow border ${
-                    editingCoverPosition
-                      ? "bg-[#111111] text-white border-[#111111]"
-                      : "bg-white text-[#262626] border-slate-300 hover:bg-slate-50"
-                  }`}
+                  onClick={() => coverRef.current?.click()}
+                  disabled={uploadingCover}
+                  className="px-3 py-1 text-xs rounded shadow border bg-white text-[#262626] border-slate-300 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  {editingCoverPosition ? "Done" : "Move cover"}
+                  {uploadingCover ? "Uploading..." : "Change cover"}
                 </button>
 
                 <button
@@ -810,7 +689,7 @@ const ProfilePage: React.FC = () => {
             type="file"
             ref={coverRef}
             className="hidden"
-            accept="image/*"
+            accept="image/png,image/jpeg,image/webp"
             aria-label="Upload cover image"
             onChange={handleCoverUpload}
           />
@@ -855,9 +734,7 @@ const ProfilePage: React.FC = () => {
                 const file = e.dataTransfer.files?.[0];
 
                 if (file) {
-                  setPendingAvatarFile(file);
-
-                  setShowAvatarEditor(true);
+                  openImageEditor(file, "avatar");
                 }
               }}
             >
@@ -905,7 +782,7 @@ const ProfilePage: React.FC = () => {
                 id="avatarUpload"
                 name="avatarUpload"
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/webp"
                 className="hidden"
                 ref={avatarRef}
                 aria-label="Upload avatar image"
@@ -1206,25 +1083,19 @@ const ProfilePage: React.FC = () => {
         </form>
       </div>
 
-      {/* Avatar editor modal */}
-
-      {showAvatarEditor && pendingAvatarFile && (
+      {/* Shared image editor modal */}
+      {pendingImage && (
         <ImageEditorModal
-          file={pendingAvatarFile}
-          variant="avatar"
-          onClose={() => {
-            setShowAvatarEditor(false);
-
-            setPendingAvatarFile(null);
-
-            toast("Отказано.", { icon: "✖️", id: "avatar-edit-cancel" });
-          }}
+          file={pendingImage.file}
+          variant={pendingImage.variant}
+          onClose={() => setPendingImage(null)}
           onSave={async ({ file, position }) => {
-            await uploadAvatarFile(file, position);
-
-            setShowAvatarEditor(false);
-
-            setPendingAvatarFile(null);
+            if (pendingImage.variant === "avatar") {
+              await uploadAvatarFile(file, position);
+            } else {
+              await uploadCoverFile(file, position);
+            }
+            setPendingImage(null);
           }}
         />
       )}

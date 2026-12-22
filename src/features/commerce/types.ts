@@ -1,4 +1,3 @@
-
 export type PersonalizationType =
     | "none"
     | "nfc_card"
@@ -12,6 +11,8 @@ export type NfcCardCustomization = {
     font_color: "white" | "black";
     back_logo_url?: string;
     back_logo_path?: string;
+    back_logo_upload_token?: string;
+    back_logo_expires_at?: string;
 };
 
 export type ReviewCustomization = {
@@ -19,6 +20,8 @@ export type ReviewCustomization = {
     destination_url: string;
     logo_url?: string;
     logo_path?: string;
+    logo_upload_token?: string;
+    logo_expires_at?: string;
 };
 
 export type ProductCustomization =

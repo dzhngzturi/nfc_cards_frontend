@@ -1,4 +1,3 @@
-
 import type { OrderDraft, ProductCustomization } from "./types";
 
 export const MAX_QUANTITY = 100;
@@ -29,6 +28,26 @@ export function isValidQuantity(
     return isPositiveInteger(value) && value <= MAX_QUANTITY;
 }
 
+function isOptionalUploadToken(value: unknown): boolean {
+    return (
+        value === undefined ||
+        (
+            typeof value === "string" &&
+            /^[a-f0-9]{64}$/.test(value)
+        )
+    );
+}
+
+function isOptionalExpirationDate(value: unknown): boolean {
+    return (
+        value === undefined ||
+        (
+            typeof value === "string" &&
+            Number.isFinite(Date.parse(value))
+        )
+    );
+}
+
 export function isCustomization(
     value: unknown,
 ): value is ProductCustomization {
@@ -55,7 +74,9 @@ export function isCustomization(
             (data.back_logo_url === undefined ||
                 typeof data.back_logo_url === "string") &&
             (data.back_logo_path === undefined ||
-                typeof data.back_logo_path === "string")
+                typeof data.back_logo_path === "string") &&
+            isOptionalUploadToken(data.back_logo_upload_token) &&
+            isOptionalExpirationDate(data.back_logo_expires_at)
         );
     }
 
@@ -66,7 +87,9 @@ export function isCustomization(
             (data.logo_url === undefined ||
                 typeof data.logo_url === "string") &&
             (data.logo_path === undefined ||
-                typeof data.logo_path === "string")
+                typeof data.logo_path === "string") &&
+            isOptionalUploadToken(data.logo_upload_token) &&
+            isOptionalExpirationDate(data.logo_expires_at)
         );
     }
 

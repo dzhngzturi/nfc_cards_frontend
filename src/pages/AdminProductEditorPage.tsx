@@ -308,25 +308,22 @@ export default function AdminProductEditorPage() {
   ) {
     if (!file) return;
 
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      toast.error("Избери JPG, PNG или WebP.");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Максималният размер е 5 MB.");
-      return;
-    }
-
     setUploading(side);
 
     try {
       const url = await uploadCatalogImage(file, "product");
+
       setVariantForm((current) => ({ ...current, [side]: url }));
+
       toast.success("Изображението е качено.");
     } catch (error) {
       toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
+        error instanceof Error && !("response" in error)
+          ? error.message
+          : getApiValidationErrorMessage(
+              error,
+              "Възникна грешка. Опитай отново.",
+            ),
       );
     } finally {
       setUploading(null);

@@ -28,6 +28,7 @@ import {
   areCartRowsValid,
 } from "@/features/commerce/cartPricing";
 import { toOrderItemsPayload } from "@/features/commerce/orderPayload";
+import { getTemporaryUploadError } from "@/features/commerce/temporaryUploads";
 import { getApiValidationErrorMessage } from "@/api/errors";
 
 const paymentOptions: {
@@ -111,6 +112,9 @@ export default function CartCheckoutPage() {
   const rows = resolveCartRows(items, products);
   const allValid = !loading && !loadError && areCartRowsValid(rows);
   const total = calculateCartTotal(rows);
+  const uploadIssue = items.some((item) =>
+    Boolean(getTemporaryUploadError(item.customization)),
+  );
 
   const errors = {
     name: name.trim().length < 2 ? "Въведи име (минимум 2 символа)." : "",
@@ -127,6 +131,7 @@ export default function CartCheckoutPage() {
 
   const canSubmitOrder =
     allValid &&
+    !uploadIssue &&
     !submitting &&
     !paymentLoading &&
     !paymentError &&
@@ -135,6 +140,11 @@ export default function CartCheckoutPage() {
 
   async function submitOrder() {
     setAttempted(true);
+    if (submittingRef.current) return;
+    if (items.some((item) => getTemporaryUploadError(item.customization))) {
+      setSubmitError("Върни се в количката и качи невалидните лога отново.");
+      return;
+    }
     if (
       submittingRef.current ||
       !canSubmitOrder ||
@@ -378,6 +388,18 @@ export default function CartCheckoutPage() {
                 Окончателната цена се потвърждава от сървъра. Доставката се
                 уточнява при потвърждение.
               </p>
+              {uploadIssue && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700"
+                >
+                  Някои лога са изтекли или не са валидни.
+                  <Link to="/cart" className="ml-1 font-semibold underline">
+                    Върни се в количката
+                  </Link>
+                  , за да ги качиш отново.
+                </div>
+              )}
               {submitError && (
                 <p
                   role="alert"

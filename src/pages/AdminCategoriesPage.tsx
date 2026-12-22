@@ -144,25 +144,22 @@ export default function AdminCategoriesPage() {
   async function handleUpload(file?: File) {
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Избери изображение.");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Максималният размер е 5 MB.");
-      return;
-    }
-
     setUploading(true);
 
     try {
       const url = await uploadCatalogImage(file, "category");
+
       setForm((current) => ({ ...current, image_url: url }));
+
       toast.success("Снимката е качена.");
     } catch (error) {
       toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
+        error instanceof Error && !("response" in error)
+          ? error.message
+          : getApiValidationErrorMessage(
+              error,
+              "Възникна грешка. Опитай отново.",
+            ),
       );
     } finally {
       setUploading(false);

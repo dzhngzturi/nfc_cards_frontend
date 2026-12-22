@@ -1,7 +1,7 @@
 
 import api from "./client";
 import type { Product, Variant } from "./products";
-
+import { optimizeImage } from "@/utils/imageOptimization";
 // CATEGORIES
 
 export type AdminCategory = {
@@ -174,9 +174,11 @@ export async function uploadCatalogImage(
     file: File,
     purpose: CatalogMediaPurpose,
 ): Promise<string> {
+    const optimizedFile = await optimizeImage(file, purpose);
+
     const formData = new FormData();
 
-    formData.append("file", file);
+    formData.append("file", optimizedFile);
     formData.append("purpose", purpose);
 
     const { data } = await api.post<{ url: string }>(

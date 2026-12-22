@@ -18,6 +18,12 @@ import {
   calculateCartQuantity,
 } from "@/features/commerce/cartPricing";
 
+import {
+  getTemporaryUploadError,
+  hasTemporaryUploadIssue,
+} from "@/features/commerce/temporaryUploads";
+import { replaceCartLogo } from "@/features/commerce/replaceCartLogo";
+
 export default function CartPage() {
   const navigate = useNavigate();
 
@@ -26,6 +32,14 @@ export default function CartPage() {
   const { products, loading, error: productsError } = useProducts();
 
   const [actionError, setActionError] = React.useState("");
+  const [uploadingId, setUploadingId] = React.useState<string | null>(null);
+  const uploadingRef = React.useRef(false);
+  const [now, setNow] = React.useState(Date.now);
+
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const error = productsError
     ? "Не успяхме да заредим актуалните цени. Опитай отново по-късно."
@@ -44,6 +58,30 @@ export default function CartPage() {
   const rows = resolveCartRows(items, products);
 
   const allValid = !loading && !error && areCartRowsValid(rows);
+
+  const hasUploadIssues = items.some((item) =>
+    hasTemporaryUploadIssue(item.customization, now),
+  );
+
+  async function replaceLogo(id: string, file: File) {
+    if (uploadingRef.current) return;
+
+    uploadingRef.current = true;
+    setUploadingId(id);
+    setActionError("");
+
+    try {
+      await replaceCartLogo(id, file);
+      setNow(Date.now());
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : "Неуспешно качване на лого.",
+      );
+    } finally {
+      uploadingRef.current = false;
+      setUploadingId(null);
+    }
+  }
 
   const total = calculateCartTotal(rows);
   const totalQuantity = calculateCartQuantity(items);
@@ -159,6 +197,29 @@ export default function CartPage() {
                       <Trash2 size={17} /> Премахни
                     </button>
                   </div>
+                  {hasTemporaryUploadIssue(item.customization, now) && (
+                    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                      <p role="alert">
+                        {getTemporaryUploadError(item.customization, now)}
+                      </p>
+                      <label className="mt-2 block font-medium">
+                        {uploadingId === item.cart_item_id
+                          ? "Качване…"
+                          : "Качи логото отново"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingId !== null}
+                          className="mt-2 block w-full text-sm"
+                          onChange={(e) => {
+                            const file = e.currentTarget.files?.[0];
+                            e.currentTarget.value = "";
+                            if (file) void replaceLogo(item.cart_item_id, file);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
                   <div className="mt-5 flex items-center justify-between border-t pt-4">
                     <div className="flex items-center gap-3">
                       <button
@@ -205,8 +266,24 @@ export default function CartPage() {
               </p>
               <button
                 type="button"
-                disabled={!allValid || items.length === 0}
-                onClick={() => navigate("/checkout")}
+                disabled={
+                  !allValid ||
+                  items.length === 0 ||
+                  hasUploadIssues ||
+                  uploadingId !== null
+                }
+                onClick={() => {
+                  if (
+                    uploadingRef.current ||
+                    getCart().some((item) =>
+                      hasTemporaryUploadIssue(item.customization),
+                    )
+                  ) {
+                    setNow(Date.now());
+                    return;
+                  }
+                  navigate("/checkout");
+                }}
                 className="mt-5 w-full rounded-xl bg-black px-4 py-3 font-semibold text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-300 disabled:text-neutral-600"
               >
                 Към поръчката

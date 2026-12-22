@@ -8,7 +8,8 @@ import { getOrderDraftForProduct } from "@/features/commerce/orderDraft";
 import { Button } from "@/components/ui/button";
 import { addToCart } from "@/features/commerce/cart";
 import toast from "react-hot-toast";
-import api from "@/api/client";
+import { uploadTemporaryLogo } from "@/features/commerce/uploadTemporaryLogo";
+import type { UploadedLogo } from "@/features/commerce/temporaryUploads";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -16,6 +17,10 @@ import { Input } from "@/components/ui/input";
 import PageLoader from "@/components/PageLoader";
 import { Slider } from "@/components/ui/slider";
 import { resolveAssetUrl } from "@/utils/assetUrl";
+import {
+  IMAGE_OPTIMIZATION_CONFIG,
+  validateImageFile,
+} from "@/utils/imageOptimization";
 
 // -----------------------------
 // Draft that we pass to Checkout
@@ -42,10 +47,20 @@ function createEmptyDraft(): PersonalizationDraft {
   };
 }
 
-function isImageFileOk(file: File) {
-  if (!file.type.startsWith("image/")) return false;
-  if (file.size > 5 * 1024 * 1024) return false; // 5MB
-  return true;
+const maxLogoSizeMB =
+  IMAGE_OPTIMIZATION_CONFIG.maxOriginalBytes / (1024 * 1024);
+const logoAccept = IMAGE_OPTIMIZATION_CONFIG.allowedMimeTypes.join(",");
+
+function validateLogoSelection(file: File): boolean {
+  try {
+    validateImageFile(file);
+    return true;
+  } catch (error) {
+    toast.error(
+      error instanceof Error ? error.message : "Невалидно изображение.",
+    );
+    return false;
+  }
 }
 
 const ProductCustomizePage: React.FC = () => {
@@ -68,19 +83,15 @@ const ProductCustomizePage: React.FC = () => {
   const [reviewBusiness, setReviewBusiness] = React.useState("");
   const [reviewUrl, setReviewUrl] = React.useState("");
   const [reviewLogoFile, setReviewLogoFile] = React.useState<File | null>(null);
-  const [reviewLogo, setReviewLogo] = React.useState<{
-    url: string;
-    path: string;
-  } | null>(null);
-  const [savedCardLogo, setSavedCardLogo] = React.useState<{
-    url: string;
-    path?: string;
-  } | null>(null);
+  const [reviewLogo, setReviewLogo] = React.useState<UploadedLogo | null>(null);
+  const [savedCardLogo, setSavedCardLogo] = React.useState<UploadedLogo | null>(
+    null,
+  );
   const [uploading, setUploading] = React.useState(false);
   const isReview = Boolean(product && !product.variants?.length);
   const backPreview =
     useImagePreview(draft.logoBackFile) ??
-    (draft.logoBackFile ? null : (resolveAssetUrl(savedCardLogo?.url) || null));
+    (draft.logoBackFile ? null : resolveAssetUrl(savedCardLogo?.url) || null);
   React.useEffect(() => {
     let mounted = true;
     (async () => {
@@ -105,19 +116,29 @@ const ProductCustomizePage: React.FC = () => {
         setVariant(v);
         setSavedCardLogo(
           saved?.customization.type === "nfc_card" &&
-            saved.customization.data.back_logo_url
+            saved.customization.data.back_logo_url &&
+            saved.customization.data.back_logo_path &&
+            saved.customization.data.back_logo_upload_token &&
+            saved.customization.data.back_logo_expires_at
             ? {
                 url: saved.customization.data.back_logo_url,
                 path: saved.customization.data.back_logo_path,
+                upload_token: saved.customization.data.back_logo_upload_token,
+                expires_at: saved.customization.data.back_logo_expires_at,
               }
             : null,
         );
         setReviewLogo(
           saved?.customization.type === "review" &&
-            saved.customization.data.logo_url
+            saved.customization.data.logo_url &&
+            saved.customization.data.logo_path &&
+            saved.customization.data.logo_upload_token &&
+            saved.customization.data.logo_expires_at
             ? {
                 url: saved.customization.data.logo_url,
-                path: saved.customization.data.logo_path ?? "",
+                path: saved.customization.data.logo_path,
+                upload_token: saved.customization.data.logo_upload_token,
+                expires_at: saved.customization.data.logo_expires_at,
               }
             : null,
         );
@@ -156,30 +177,12 @@ const ProductCustomizePage: React.FC = () => {
       mounted = false;
     };
   }, [vid, slug, routeKey]);
-  async function uploadLogo(
-    file: File,
-  ): Promise<{ url: string; path: string }> {
-    const form = new FormData();
-    form.append("file", file);
-    const response = await api.post<{ url: string; path: string }>(
-      "/public/product-logo-upload",
-      form,
-    );
-    if (!response.data?.url || !response.data?.path) {
-      throw new Error("Сървърът не върна адрес на каченото лого.");
-    }
-    return {
-      url: response.data.url,
-      path: response.data.path,
-    };
-  }
-
   async function addCustomizedCardToCart() {
     if (!product || !variant || uploading) return;
     setUploading(true);
     try {
       const logo = draft.logoBackFile
-        ? await uploadLogo(draft.logoBackFile)
+        ? await uploadTemporaryLogo(draft.logoBackFile)
         : savedCardLogo;
       addToCart({
         product_id: product.id,
@@ -195,7 +198,12 @@ const ProductCustomizePage: React.FC = () => {
             font_size_company: draft.font_size_company,
             font_color: draft.font_color,
             ...(logo
-              ? { back_logo_url: logo.url, back_logo_path: logo.path }
+              ? {
+                  back_logo_url: logo.url,
+                  back_logo_path: logo.path,
+                  back_logo_upload_token: logo.upload_token,
+                  back_logo_expires_at: logo.expires_at,
+                }
               : {}),
           },
         },
@@ -220,7 +228,7 @@ const ProductCustomizePage: React.FC = () => {
       if (url.protocol !== "https:" && url.protocol !== "http:") return;
       setUploading(true);
       const logo = reviewLogoFile
-        ? await uploadLogo(reviewLogoFile)
+        ? await uploadTemporaryLogo(reviewLogoFile)
         : reviewLogo;
       addToCart({
         product_id: product.id,
@@ -232,7 +240,14 @@ const ProductCustomizePage: React.FC = () => {
           data: {
             business_name: reviewBusiness.trim(),
             destination_url: url.toString(),
-            ...(logo ? { logo_url: logo.url, logo_path: logo.path } : {}),
+            ...(logo
+              ? {
+                  logo_url: logo.url,
+                  logo_path: logo.path,
+                  logo_upload_token: logo.upload_token,
+                  logo_expires_at: logo.expires_at,
+                }
+              : {}),
           },
         },
       });
@@ -425,15 +440,14 @@ const ProductCustomizePage: React.FC = () => {
                 />
               </label>
               <label className="block text-sm font-semibold">
-                Лого на бизнеса — по избор (до 5MB)
+                Лого на бизнеса — по избор (до {maxLogoSizeMB} MB)
                 <Input
                   className="mt-2"
                   type="file"
-                  accept="image/*"
+                  accept={logoAccept}
                   onChange={(e) => {
                     const file = e.target.files?.[0] ?? null;
-                    if (file && !isImageFileOk(file)) {
-                      toast.error("Избери изображение до 5MB.");
+                    if (file && !validateLogoSelection(file)) {
                       e.target.value = "";
                       return;
                     }
@@ -656,7 +670,7 @@ const ProductCustomizePage: React.FC = () => {
                       Лого (задна) — по избор
                     </div>
                     <div className="text-xs text-slate-500 mt-1">
-                      PNG с прозрачен фон е най-добре. (до 5MB)
+                      PNG с прозрачен фон е най-добре. (до {maxLogoSizeMB} MB)
                     </div>
                   </div>
                   <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
@@ -665,15 +679,14 @@ const ProductCustomizePage: React.FC = () => {
                     <input
                       type="file"
                       className="hidden"
-                      accept="image/*"
+                      accept={logoAccept}
                       onChange={(e) => {
                         const file = e.target.files?.[0] ?? null;
                         if (!file) {
                           setDraft((s) => ({ ...s, logoBackFile: null }));
                           return;
                         }
-                        if (!isImageFileOk(file)) {
-                          toast.error("Избери изображение до 5MB.");
+                        if (!validateLogoSelection(file)) {
                           e.target.value = "";
                           return;
                         }
