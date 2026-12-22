@@ -20,6 +20,8 @@ import {
 import toast from "react-hot-toast";
 import {
   getAdminOrder,
+  getOrderStatusBlockReason,
+  getOrderPaymentBlockReason,
   confirmAdminOrderManually,
   resendAdminOrderConfirmation,
   updateAdminOrderStatus,
@@ -159,21 +161,24 @@ export default function AdminOrderDetailsPage() {
   const requestKey = JSON.stringify([String(orderId), revision]);
   const valid = Number.isSafeInteger(orderId) && orderId > 0;
   const loading = valid && settledKey !== requestKey;
-  const request = useCallback(async (signal: AbortSignal) => {
-    if (!valid) return;
-    try {
-      const result = await getAdminOrder(orderId);
-      if (signal.aborted) return;
-      setOrder(result);
-      setFailed(false);
-    } catch (error) {
-      if (signal.aborted) return;
-      setFailed(true);
-      toast.error(getApiErrorMessage(error, "Възникна грешка при заявката."));
-    } finally {
-      if (!signal.aborted) setSettledKey(requestKey);
-    }
-  }, [orderId, requestKey, valid]);
+  const request = useCallback(
+    async (signal: AbortSignal) => {
+      if (!valid) return;
+      try {
+        const result = await getAdminOrder(orderId);
+        if (signal.aborted) return;
+        setOrder(result);
+        setFailed(false);
+      } catch (error) {
+        if (signal.aborted) return;
+        setFailed(true);
+        toast.error(getApiErrorMessage(error, "Възникна грешка при заявката."));
+      } finally {
+        if (!signal.aborted) setSettledKey(requestKey);
+      }
+    },
+    [orderId, requestKey, valid],
+  );
 
   useInitialLoad(request);
 
@@ -181,6 +186,12 @@ export default function AdminOrderDetailsPage() {
 
   async function changeStatus(next: OrderStatus, confirmed = false) {
     if (!order || busy) return;
+    const blockReason = getOrderStatusBlockReason(order, next);
+
+    if (blockReason) {
+      toast.error(blockReason);
+      return;
+    }
     if (!confirmed) {
       confirmation.request(
         `Промяна на статус на поръчка #${order.id} на „${ORDER_STATUS_LABELS[next]}“?`,
@@ -225,14 +236,14 @@ export default function AdminOrderDetailsPage() {
   }
 
   async function markPaid(confirmed = false) {
-    if (
-      !canConfirmPayment ||
-      !order ||
-      busy ||
-      order.payment_status !== "unpaid" ||
-      order.status === "cancelled"
-    )
+    if (!canConfirmPayment || !order || busy) return;
+
+    const blockReason = getOrderPaymentBlockReason(order);
+
+    if (blockReason) {
+      toast.error(blockReason);
       return;
+    }
 
     if (!confirmed) {
       confirmation.request(
@@ -298,6 +309,7 @@ export default function AdminOrderDetailsPage() {
   };
 
   const allowed = ORDER_STATUS_TRANSITIONS[order.status] ?? [];
+  const paymentBlockReason = getOrderPaymentBlockReason(order);
   const canResend =
     !order.email_confirmed_at &&
     !["cancelled", "completed"].includes(order.status);
@@ -471,18 +483,14 @@ export default function AdminOrderDetailsPage() {
             {allowed.length ? (
               <div className="flex flex-wrap gap-2">
                 {allowed.map((next) => {
-                  const disabled =
-                    busy || (next === "confirmed" && !order.email_confirmed_at);
+                  const blockReason = getOrderStatusBlockReason(order, next);
+                  const disabled = busy || blockReason !== null;
                   return (
                     <button
                       key={next}
                       type="button"
                       disabled={disabled}
-                      title={
-                        disabled && next === "confirmed"
-                          ? "Клиентът първо трябва да потвърди имейла си"
-                          : undefined
-                      }
+                      title={blockReason ?? undefined}
                       onClick={() => void changeStatus(next)}
                       className="rounded-xl border border-[#ddd] px-3 py-2 text-sm font-semibold hover:bg-[#f5f5f3] disabled:cursor-not-allowed disabled:opacity-40"
                     >
@@ -544,9 +552,13 @@ export default function AdminOrderDetailsPage() {
                     Използвай бутона само след като действително си получил
                     плащането.
                   </p>
+                  {paymentBlockReason && (
+                    <p className="text-xs text-[#777]">{paymentBlockReason}</p>
+                  )}
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || paymentBlockReason !== null}
+                    title={paymentBlockReason ?? undefined}
                     onClick={() => void markPaid()}
                     className="w-full rounded-xl bg-[#111] px-4 py-3 text-sm font-semibold text-white hover:bg-[#333] disabled:opacity-50"
                   >

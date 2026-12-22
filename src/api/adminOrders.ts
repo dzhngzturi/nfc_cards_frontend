@@ -29,6 +29,7 @@ export type AdminOrder = {
   customer_address?: string | null;
   total_cents: number;
   payment_status?: string | null;
+  payment_provider?: string | null;
   email_confirmed_at: string | null;
   created_at: string;
   updated_at?: string;
@@ -127,11 +128,67 @@ export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   pending: ["confirmed", "cancelled"],
   confirmed: ["processing", "cancelled"],
   processing: ["shipped", "cancelled"],
-  shipped: ["completed"],
+  shipped: ["completed", "cancelled"],
   completed: [],
   cancelled: [],
 };
 
+export function getOrderStatusBlockReason(
+  order: AdminOrder,
+  next: OrderStatus,
+): string | null {
+  const allowed = ORDER_STATUS_TRANSITIONS[order.status] ?? [];
+
+  if (!allowed.includes(next)) {
+    return "Непозволена промяна на статуса.";
+  }
+
+  if (next === "confirmed" && !order.email_confirmed_at) {
+    return "Клиентът първо трябва да потвърди имейла си.";
+  }
+
+  if (next === "completed" && order.payment_status !== "paid") {
+    return "Неплатена поръчка не може да бъде завършена.";
+  }
+
+  if (next === "cancelled" && order.payment_status === "paid") {
+    return "Платена поръчка не може да бъде отказана.";
+  }
+  if (
+    next === "shipped" &&
+    order.payment_provider === "bank_transfer" &&
+    order.payment_status !== "paid"
+  ) {
+    return "Поръчката трябва да бъде платена преди изпращане.";
+  }
+
+  return null;
+}
+
+export function getOrderPaymentBlockReason(
+  order: AdminOrder,
+): string | null {
+  if (order.payment_status === "paid") {
+    return "Поръчката вече е отбелязана като платена.";
+  }
+
+  if (order.status === "cancelled") {
+    return "Отказана поръчка не може да бъде отбелязана като платена.";
+  }
+
+  if (order.payment_status !== "unpaid") {
+    return "Текущият статус не позволява потвърждение на плащането.";
+  }
+
+  if (
+    order.payment_provider === "cash_on_delivery" &&
+    order.status !== "shipped"
+  ) {
+    return "При наложен платеж поръчката първо трябва да бъде изпратена.";
+  }
+
+  return null;
+}
 
 export async function markAdminOrderAsPaid(id: number) {
   const { data } = await api.post(
