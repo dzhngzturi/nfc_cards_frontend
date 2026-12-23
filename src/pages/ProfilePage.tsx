@@ -244,7 +244,18 @@ const ProfilePage: React.FC = () => {
   const [pendingImage, setPendingImage] = useState<{
     file: File;
     variant: "avatar" | "cover";
+    imageUrl: string;
   } | null>(null);
+  const imagePreviewUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      const currentUrl = imagePreviewUrlRef.current;
+      imagePreviewUrlRef.current = null;
+
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+    };
+  }, []);
   const avatarRef = useRef<HTMLInputElement | null>(null);
   const coverRef = useRef<HTMLInputElement | null>(null);
 
@@ -406,10 +417,24 @@ const ProfilePage: React.FC = () => {
   const openImageEditor = (file: File, variant: "avatar" | "cover") => {
     try {
       validateImageFile(file);
-      setPendingImage({ file, variant });
+
+      const imageUrl = URL.createObjectURL(file);
+      const previousUrl = imagePreviewUrlRef.current;
+      imagePreviewUrlRef.current = imageUrl;
+      setPendingImage({ file, variant, imageUrl });
+
+      if (previousUrl) URL.revokeObjectURL(previousUrl);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Невалидно изображение.");
     }
+  };
+
+  const closeImageEditor = (imageUrl: string) => {
+    if (imagePreviewUrlRef.current !== imageUrl) return;
+
+    imagePreviewUrlRef.current = null;
+    URL.revokeObjectURL(imageUrl);
+    setPendingImage(null);
   };
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1086,16 +1111,18 @@ const ProfilePage: React.FC = () => {
       {/* Shared image editor modal */}
       {pendingImage && (
         <ImageEditorModal
+          key={pendingImage.imageUrl}
           file={pendingImage.file}
+          imageUrl={pendingImage.imageUrl}
           variant={pendingImage.variant}
-          onClose={() => setPendingImage(null)}
+          onClose={() => closeImageEditor(pendingImage.imageUrl)}
           onSave={async ({ file, position }) => {
             if (pendingImage.variant === "avatar") {
               await uploadAvatarFile(file, position);
             } else {
               await uploadCoverFile(file, position);
             }
-            setPendingImage(null);
+            closeImageEditor(pendingImage.imageUrl);
           }}
         />
       )}

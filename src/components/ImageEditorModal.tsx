@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import Cropper, { type Area } from "react-easy-crop";
 
 import { cropImage } from "@/utils/imageCrop";
@@ -15,6 +15,7 @@ import {
 
 type Props = {
   file: File;
+  imageUrl: string;
   variant?: "avatar" | "cover";
   initialPosition?: number;
   onClose: () => void;
@@ -23,28 +24,17 @@ type Props = {
 
 const ImageEditorModal: React.FC<Props> = ({
   file,
+  imageUrl,
   variant = "avatar",
   onClose,
   onSave,
 }) => {
-  const [imageUrl, setImageUrl] = useState("");
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const croppedAreaRef = useRef<Area | null>(null);
-
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-
-    setImageUrl(url);
-    setCrop({ x: 0, y: 0 });
-    setZoom(1);
-    croppedAreaRef.current = null;
-
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
 
   const handleSave = async () => {
     if (saving || !croppedAreaRef.current) return;
