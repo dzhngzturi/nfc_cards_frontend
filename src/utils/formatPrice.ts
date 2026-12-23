@@ -1,6 +1,4 @@
-export function decimalToCents(value: string): number {
-  return Math.round(Number(value.replace(",", ".")) * 100);
-}
+export { decimalToCents } from "./money";
 
 export function centsToDecimal(
   cents: number | null | undefined,

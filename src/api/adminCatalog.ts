@@ -1,5 +1,6 @@
 
 import api from "./client";
+import { assertValidMoneyCents } from "../utils/money";
 import type { Product, Variant } from "./products";
 import { optimizeImage } from "@/utils/imageOptimization";
 export type ProductCategoryOption = { id: number; name: string };
@@ -91,11 +92,17 @@ export async function saveAdminProduct(
     payload: ProductInput,
     id?: number,
 ): Promise<AdminProduct> {
+    assertValidMoneyCents(payload.price_cents);
     const { data } = id
         ? await api.put<AdminProduct>(`/admin/products/${id}`, payload)
         : await api.post<AdminProduct>("/admin/products", payload);
 
     return data;
+}
+
+// Updating only visibility avoids overwriting a price from a stale list.
+export async function activateAdminProduct(id: number): Promise<void> {
+    await api.patch(`/admin/products/${id}`, { is_active: true });
 }
 
 export async function deactivateAdminProduct(id: number): Promise<void> {
@@ -145,6 +152,7 @@ export async function saveAdminVariant(
     payload: VariantInput,
     variantId?: number,
 ): Promise<AdminVariant> {
+    assertValidMoneyCents(payload.price_cents);
     const url = `/admin/products/${productId}/variants`;
 
     const { data } = variantId

@@ -27,11 +27,9 @@ import {
   type VariantInput,
 } from "../api/adminCatalog";
 
-import {
-  decimalToCents,
-  centsToDecimal,
-  formatEURFromCents,
-} from "../utils/formatPrice";
+import { formatEURFromCents } from "../utils/formatPrice";
+import { decimalToCents, centsToPriceInput } from "../utils/money";
+import CatalogPriceField from "../components/admin/CatalogPriceField";
 
 type ProductForm = {
   name: string;
@@ -57,7 +55,7 @@ const emptyProduct = (): ProductForm => ({
   name: "",
   slug: "",
   description: "",
-  price: "0",
+  price: "",
   type: "single_card",
   category_id: "",
   is_active: true,
@@ -66,7 +64,7 @@ const emptyProduct = (): ProductForm => ({
 const emptyVariant = (): VariantForm => ({
   name: "",
   slug: "",
-  price: "0",
+  price: "",
   is_active: true,
   is_custom_design: false,
   front: "",
@@ -120,7 +118,7 @@ export default function AdminProductEditorPage() {
             name: product.name,
             slug: product.slug,
             description: product.description ?? "",
-            price: centsToDecimal(product.price_cents),
+            price: centsToPriceInput(product.price_cents),
             type: product.type,
             category_id: product.category_id ? String(product.category_id) : "",
             is_active: product.is_active,
@@ -160,35 +158,29 @@ export default function AdminProductEditorPage() {
 
   async function handleSaveProduct(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    const cents = decimalToCents(form.price);
+    if (saving) return;
 
     if (!form.name.trim()) {
       toast.error("Въведи име на продукта.");
       return;
     }
 
-    if (!Number.isSafeInteger(cents) || cents < 0) {
-      toast.error("Въведи валидна цена.");
-      return;
-    }
-
-    const payload: ProductInput = {
-      name: form.name.trim(),
-      description: form.description.trim() || null,
-      price_cents: cents,
-      type: form.type.trim(),
-      category_id: form.category_id ? Number(form.category_id) : null,
-      is_active: form.is_active,
-    };
-
-    if (form.slug.trim()) {
-      payload.slug = form.slug.trim();
-    }
-
     setSaving(true);
 
     try {
+      const payload: ProductInput = {
+        name: form.name.trim(),
+        description: form.description.trim() || null,
+        price_cents: decimalToCents(form.price),
+        type: form.type.trim(),
+        category_id: form.category_id ? Number(form.category_id) : null,
+        is_active: form.is_active,
+      };
+
+      if (form.slug.trim()) {
+        payload.slug = form.slug.trim();
+      }
+
       const saved = await saveAdminProduct(payload, productId ?? undefined);
       toast.success("Продуктът е запазен.");
 
@@ -211,7 +203,7 @@ export default function AdminProductEditorPage() {
     setVariantForm({
       name: variant.name,
       slug: variant.slug,
-      price: centsToDecimal(variant.price_cents),
+      price: centsToPriceInput(variant.price_cents),
       is_active: variant.is_active,
       is_custom_design: variant.is_custom_design,
       front: variant.images?.front ?? "",
@@ -227,41 +219,34 @@ export default function AdminProductEditorPage() {
   async function handleSaveVariant(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!productId) return;
-
-    const cents = decimalToCents(variantForm.price);
+    if (!productId || savingVariant || uploading !== null) return;
 
     if (!variantForm.name.trim()) {
       toast.error("Въведи име на варианта.");
       return;
     }
 
-    if (!Number.isSafeInteger(cents) || cents < 0) {
-      toast.error("Въведи валидна цена.");
-      return;
-    }
-
-    const payload: VariantInput = {
-      name: variantForm.name.trim(),
-      price_cents: cents,
-      is_active: variantForm.is_active,
-      is_custom_design: variantForm.is_custom_design,
-      images:
-        variantForm.front || variantForm.back
-          ? {
-              front: variantForm.front,
-              back: variantForm.back,
-            }
-          : null,
-    };
-
-    if (variantForm.slug.trim()) {
-      payload.slug = variantForm.slug.trim();
-    }
-
     setSavingVariant(true);
 
     try {
+      const payload: VariantInput = {
+        name: variantForm.name.trim(),
+        price_cents: decimalToCents(variantForm.price),
+        is_active: variantForm.is_active,
+        is_custom_design: variantForm.is_custom_design,
+        images:
+          variantForm.front || variantForm.back
+            ? {
+                front: variantForm.front,
+                back: variantForm.back,
+              }
+            : null,
+      };
+
+      if (variantForm.slug.trim()) {
+        payload.slug = variantForm.slug.trim();
+      }
+
       await saveAdminVariant(productId, payload, editingVariantId ?? undefined);
 
       toast.success("Вариантът е запазен.");
@@ -421,20 +406,13 @@ export default function AdminProductEditorPage() {
             />
           </label>
 
-          <label className="space-y-2 text-sm font-semibold">
-            <span>Основна цена (€) *</span>
-            <input
-              required
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.price}
-              onChange={(event) =>
-                setForm({ ...form, price: event.target.value })
-              }
-              className="w-full rounded-xl border border-[#ddd] px-4 py-3 outline-none focus:border-[#111]"
-            />
-          </label>
+          <CatalogPriceField
+            label="Основна цена (€) *"
+            value={form.price}
+            onChange={(price) => setForm((current) => ({ ...current, price }))}
+            inputClass="w-full rounded-xl border border-[#ddd] px-4 py-3 outline-none focus:border-[#111]"
+            disabled={saving}
+          />
         </div>
 
         <label className="block space-y-2 text-sm font-semibold">
@@ -576,23 +554,13 @@ export default function AdminProductEditorPage() {
                 />
               </label>
 
-              <label className="space-y-2 text-sm font-semibold">
-                <span>Цена (€) *</span>
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={variantForm.price}
-                  onChange={(event) =>
-                    setVariantForm({
-                      ...variantForm,
-                      price: event.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-[#ddd] bg-white px-4 py-3"
-                />
-              </label>
+              <CatalogPriceField
+                label="Цена (€) *"
+                value={variantForm.price}
+                onChange={(price) => setVariantForm((current) => ({ ...current, price }))}
+                inputClass="w-full rounded-xl border border-[#ddd] bg-white px-4 py-3"
+                disabled={savingVariant}
+              />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

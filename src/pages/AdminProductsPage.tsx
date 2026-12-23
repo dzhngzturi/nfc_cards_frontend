@@ -20,7 +20,7 @@ import {
   getProductCategoryOptions,
   getAdminProducts,
   reorderAdminProducts,
-  saveAdminProduct,
+  activateAdminProduct,
   deactivateAdminProduct,
   type ProductCategoryOption,
   type AdminProduct,
@@ -81,15 +81,7 @@ export default function AdminProductsPage() {
       if (product.is_active) {
         await deactivateAdminProduct(product.id);
       } else {
-        await saveAdminProduct(
-          {
-            name: product.name,
-            price_cents: product.price_cents,
-            type: product.type,
-            is_active: true,
-          },
-          product.id,
-        );
+        await activateAdminProduct(product.id);
       }
 
       toast.success("Статусът е обновен.");
