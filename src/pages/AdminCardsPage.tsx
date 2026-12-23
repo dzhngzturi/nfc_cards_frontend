@@ -6,12 +6,13 @@ import SimpleSelect from "../components/SimpleSelect";
 import React, { useCallback, useRef, useState } from "react";
 import {
   getAdminCards,
+  getCardOwnerOptions,
+  type CardOwnerOption,
   createAdminCard,
   updateAdminCard,
   activateAdminCardSubscription,
   type AdminCard,
 } from "../api/adminCards";
-import { getAdminUsers, type AdminUser } from "../api/adminUsers";
 import { formatDate } from "../utils/formatDate";
 import { PLAN_LABELS } from "../utils/subscription";
 import SubscriptionBadge from "../components/ui/SubscriptionBadge";
@@ -31,8 +32,9 @@ const AdminCardsPage: React.FC = () => {
   const { user } = useAuth();
   const canEdit = hasPermission(user, ...adminActions.editCards);
   const canCreate = hasPermission(user, ...adminActions.createCards);
+  const canSeeOwnerEmail = hasPermission(user, "users.manage");
   const [cards, setCards] = useState<AdminCard[]>([]);
-  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [users, setUsers] = useState<CardOwnerOption[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -83,8 +85,10 @@ const AdminCardsPage: React.FC = () => {
       setUsers([]);
       if (canCreate) {
         try {
-          const result = await getAdminUsers();
-          if (valid()) setUsers(result);
+          const result = await getCardOwnerOptions();
+          if (valid()) setUsers(
+            canSeeOwnerEmail ? result : result.map(({ id, name }) => ({ id, name })),
+          );
         } catch {
           if (valid()) setError("Списъкът с потребители не може да бъде зареден.");
         }
@@ -97,7 +101,7 @@ const AdminCardsPage: React.FC = () => {
     } finally {
       if (valid()) setLoading(false);
     }
-  }, [canCreate]);
+  }, [canCreate, canSeeOwnerEmail]);
 
   const request = useCallback(async (signal: AbortSignal) => {
     await loadCardsAndUsers(page, search, signal);
@@ -109,10 +113,10 @@ const AdminCardsPage: React.FC = () => {
   // ─────────────────────────────────────
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canCreate) return;
+    if (!canCreate || creating) return;
     setError("");
 
-    if (!newUid.trim() || !newUserId) {
+    if (!newUid.trim() || !newUserId || !users.some((owner) => owner.id === newUserId)) {
       setError("UID и потребител са задължителни.");
       return;
     }
@@ -319,7 +323,7 @@ const AdminCardsPage: React.FC = () => {
                     { value: "", label: "Избери потребител" },
                     ...users.map((u) => ({
                       value: u.id,
-                      label: `${u.name} (${u.email})`,
+                      label: canSeeOwnerEmail && u.email ? `${u.name} (${u.email})` : `${u.name} (#${u.id})`,
                     })),
                   ]}
                 />
@@ -327,7 +331,7 @@ const AdminCardsPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={creating}
+                disabled={creating || loading || users.length === 0}
                 className="md:w-auto w-full rounded-lg bg-zinc-900 text-white text-sm font-semibold px-4 py-2.5 mt-1 md:mt-0 hover:bg-zinc-800 disabled:opacity-60"
               >
                 {creating ? "Записване..." : "Добави карта"}

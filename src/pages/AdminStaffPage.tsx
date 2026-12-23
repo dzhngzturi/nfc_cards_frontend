@@ -1,3 +1,4 @@
+import { getAdminPermissionLabel } from "../context/auth";
 import { useInitialLoad } from "../hooks/useInitialLoad";
 import { useCallback, useState, type FormEvent } from "react";
 import { getApiErrorMessage } from "../api/errors";
@@ -14,19 +15,6 @@ import { AdminStatCards } from "../components/admin/AdminListControls";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import { Button } from "../components/ui/button";
 
-const labels: Record<string, string> = {
-  "users.manage": "Клиенти",
-  "cards.manage": "Визитки",
-  "subscriptions.manage": "Абонаменти",
-  "payments.confirm": "Потвърждаване на плащания",
-  "orders.manage": "Поръчки",
-  "products.manage": "Продукти",
-  "categories.manage": "Категории",
-  "site.manage": "Съдържание на сайта",
-  "analytics.view": "Анализи",
-  "inquiries.manage": "Запитвания",
-  "notifications.manage": "Известия",
-};
 const field =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm";
 
@@ -253,7 +241,7 @@ export default function AdminStaffPage() {
                       )
                     }
                   />
-                  {labels[p] ?? p}
+                  {getAdminPermissionLabel(p)}
                 </label>
               ))}
             </fieldset>

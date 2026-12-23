@@ -5,16 +5,13 @@ import { useAuth, canAccessAdminPath } from "../context/auth";
 type Props = {
   children: JSX.Element;
   requireAdmin?: boolean;
-  requireSuperAdmin?: boolean;
 };
 
 const ProtectedRoute: React.FC<Props> = ({
   children,
   requireAdmin = false,
-  requireSuperAdmin = false,
 }) => {
-  const { user, loading, isAdmin, sessionUnavailable, retrySession, logout } =
-    useAuth();
+  const { user, loading, sessionUnavailable, retrySession, logout } = useAuth();
 
   const { pathname } = useLocation();
 
@@ -74,10 +71,7 @@ const ProtectedRoute: React.FC<Props> = ({
     return <Navigate to="/login" replace />;
   }
 
-  if (
-    (requireAdmin && (!isAdmin || !canAccessAdminPath(user, pathname))) ||
-    (requireSuperAdmin && user.role !== "super_admin")
-  ) {
+  if (requireAdmin && !canAccessAdminPath(user, pathname)) {
     return <Navigate to="/dashboard/profile" replace />;
   }
 

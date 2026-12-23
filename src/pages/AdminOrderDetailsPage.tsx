@@ -1,3 +1,4 @@
+import { authSession } from "../api/client";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useInitialLoad } from "../hooks/useInitialLoad";
 import ConfirmModal from "@/components/ui/ConfirmModal";
@@ -236,7 +237,12 @@ export default function AdminOrderDetailsPage() {
   }
 
   async function markPaid(confirmed = false) {
-    if (!canConfirmPayment || !order || busy) return;
+    const currentUser = authSession.getSnapshot().user;
+    if (currentUser?.id !== user?.id || !hasPermission(currentUser, ...adminActions.confirmPayment)) {
+      if (confirmed) toast.error("Нямаш право да потвърждаваш плащания.");
+      return;
+    }
+    if (!order || busy) return;
 
     const blockReason = getOrderPaymentBlockReason(order);
 

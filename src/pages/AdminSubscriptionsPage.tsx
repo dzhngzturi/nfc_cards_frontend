@@ -44,7 +44,7 @@ import { generateUUID } from "../utils/uuid";
 
 const AdminSubscriptionsPage: React.FC = () => {
   const { user } = useAuth();
-  const canActivate = hasPermission(user, ...adminActions.editCards);
+  const canActivate = hasPermission(user, ...adminActions.activateCard);
   const canRenew = hasPermission(user, ...adminActions.renewSubscription);
   const [profiles, setProfiles] = useState<Profile[]>([]);
 

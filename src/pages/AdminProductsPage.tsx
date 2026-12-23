@@ -17,18 +17,18 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  getAdminCategories,
+  getProductCategoryOptions,
   getAdminProducts,
   reorderAdminProducts,
   saveAdminProduct,
   deactivateAdminProduct,
-  type AdminCategory,
+  type ProductCategoryOption,
   type AdminProduct,
 } from "../api/adminCatalog";
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<AdminProduct[]>([]);
-  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [categories, setCategories] = useState<ProductCategoryOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [reordering, setReordering] = useState(false);
@@ -36,7 +36,7 @@ export default function AdminProductsPage() {
   const [categoryId, setCategoryId] = useState("");
 
   const request = useCallback((signal?: AbortSignal) => {
-    return Promise.all([getAdminProducts(), getAdminCategories()])
+    return Promise.all([getAdminProducts(), getProductCategoryOptions()])
       .then((data) => {
         if (signal?.aborted) return;
         setProducts(data[0]);

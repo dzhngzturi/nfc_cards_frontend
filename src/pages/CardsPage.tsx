@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../api/client";
-import { useAuth } from "../context/auth";
+import { adminActions, hasPermission, useAuth } from "../context/auth";
+import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
   Check,
@@ -33,18 +34,12 @@ const CardsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
 
-  const { isAdmin } = useAuth();
-
-  const [uid, setUid] = useState("");
-  const [label, setLabel] = useState("");
-  const [status, setStatus] = useState<"active" | "inactive">("active");
-  const [newUserId, setNewUserId] = useState("");
+  const { user } = useAuth();
+  const canCreate = hasPermission(user, ...adminActions.createCards);
 
   const requestCards = useCallback((signal?: AbortSignal) => {
     return api.get<Card[]>("/cards", { signal }).then((res) => {
@@ -91,40 +86,6 @@ const CardsPage: React.FC = () => {
   const activeCount = cards.filter((card) => card.status === "active").length;
   const inactiveCount = cards.length - activeCount;
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setNotice("");
-    const ownerId = Number(newUserId);
-    if (!uid.trim() || !Number.isSafeInteger(ownerId) || ownerId <= 0) {
-      setError("Въведи UID и валиден положителен User ID.");
-      return;
-    }
-    setCreating(true);
-    try {
-      await api.post("/admin/cards", {
-        uid: uid.trim(),
-        label: label.trim() || null,
-        status,
-        user_id: ownerId,
-      });
-      setUid("");
-      setLabel("");
-      setStatus("active");
-      setNewUserId("");
-      setShowCreate(false);
-      setNotice("Визитката е създадена успешно.");
-      await loadCards();
-    } catch (err) {
-      console.error("Error creating card", err);
-      setError(
-        "Грешка при създаване на визитката. Провери данните и опитай отново.",
-      );
-    } finally {
-      setCreating(false);
-    }
-  };
-
   const publicUrl = (cardUid: string) =>
     `${window.location.origin}/card/${encodeURIComponent(cardUid)}`;
 
@@ -166,7 +127,7 @@ const CardsPage: React.FC = () => {
               Моите визитки
             </h1>
             <p className="mt-2 max-w-xl text-sm text-slate-600">
-              Управлявай своите NFC и QR визитки, публични профили и линкове от
+              Преглеждай своите NFC и QR визитки, публични профили и линкове от
               едно място.
             </p>
           </div>
@@ -180,15 +141,13 @@ const CardsPage: React.FC = () => {
               <RefreshCw size={16} className={loading ? "animate-spin" : ""} />{" "}
               Обнови
             </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setShowCreate((v) => !v)}
+            {canCreate && (
+              <Link
+                to="/dashboard/admin/cards"
                 className="inline-flex items-center gap-2 rounded-xl bg-[#111111] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-neutral-800"
               >
-                {showCreate ? <X size={17} /> : <Plus size={17} />}
-                {showCreate ? "Затвори" : "Нова визитка"}
-              </button>
+                <Plus size={17} /> Нова визитка
+              </Link>
             )}
           </div>
         </header>
@@ -257,96 +216,11 @@ const CardsPage: React.FC = () => {
           ))}
         </section>
 
-        {isAdmin && showCreate && (
-          <form
-            onSubmit={handleCreate}
-            className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6"
-          >
-            <div className="mb-5">
-              <h2 className="text-lg font-semibold text-[#111111]">
-                Създай NFC визитка
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Въведи UID и ID на потребителя, на когото ще принадлежи картата.
-              </p>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="block">
-                <span className="mb-2 block text-xs font-medium text-slate-700">
-                  UID *
-                </span>
-                <input
-                  required
-                  className={inputClass}
-                  value={uid}
-                  onChange={(e) => setUid(e.target.value)}
-                  placeholder="CARD-001"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-2 block text-xs font-medium text-slate-700">
-                  Име на картата
-                </span>
-                <input
-                  className={inputClass}
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Основна визитка"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-2 block text-xs font-medium text-slate-700">
-                  Статус
-                </span>
-                <select
-                  className={inputClass}
-                  value={status}
-                  onChange={(e) =>
-                    setStatus(e.target.value as "active" | "inactive")
-                  }
-                >
-                  <option value="active">Активна</option>
-                  <option value="inactive">Неактивна</option>
-                </select>
-              </label>
-              <label className="block">
-                <span className="mb-2 block text-xs font-medium text-slate-700">
-                  User ID *
-                </span>
-                <input
-                  required
-                  type="number"
-                  min="1"
-                  step="1"
-                  className={inputClass}
-                  value={newUserId}
-                  onChange={(e) => setNewUserId(e.target.value)}
-                  placeholder="Напр. 12"
-                />
-              </label>
-            </div>
-            <div className="mt-5 flex justify-end">
-              <button
-                type="submit"
-                disabled={creating}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#111111] px-5 py-3 text-sm font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
-              >
-                {creating ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Plus size={16} />
-                )}
-                {creating ? "Създаване..." : "Създай визитка"}
-              </button>
-            </div>
-          </form>
-        )}
-
         <section className="rounded-2xl border border-[#E7E7E5] bg-white p-4 sm:p-6">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="text-lg font-semibold text-[#111111]">
-                Всички визитки
+                Списък с визитки
               </h2>
               <p className="mt-1 text-xs text-slate-600">
                 {filteredCards.length} от {cards.length} визитки

@@ -157,7 +157,7 @@ const App: React.FC = () => {
             <Route
               path="admin/staff"
               element={
-                <ProtectedRoute requireSuperAdmin>
+                <ProtectedRoute requireAdmin>
                   <AdminStaffPage />
                 </ProtectedRoute>
               }

@@ -2,6 +2,13 @@
 import api from "./client";
 import type { Product, Variant } from "./products";
 import { optimizeImage } from "@/utils/imageOptimization";
+export type ProductCategoryOption = { id: number; name: string };
+
+export async function getProductCategoryOptions(): Promise<ProductCategoryOption[]> {
+    const { data } = await api.get<ProductCategoryOption[]>("/admin/products/category-options");
+    return data;
+}
+
 // CATEGORIES
 
 export type AdminCategory = {

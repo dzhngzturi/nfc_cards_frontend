@@ -7,6 +7,17 @@ type CardOwner = {
   email: string;
 };
 
+export type CardOwnerOption = {
+  id: number;
+  name: string;
+  email?: string;
+};
+
+export async function getCardOwnerOptions(): Promise<CardOwnerOption[]> {
+  const { data } = await api.get<CardOwnerOption[]>("/admin/cards/owner-options");
+  return data;
+}
+
 type Subscription = {
   id: number;
   plan: string;

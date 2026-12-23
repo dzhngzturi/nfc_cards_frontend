@@ -14,14 +14,14 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
-  getAdminCategories,
+  getProductCategoryOptions,
   getAdminProduct,
   getAdminVariants,
   saveAdminProduct,
   saveAdminVariant,
   deactivateAdminVariant,
   uploadCatalogImage,
-  type AdminCategory,
+  type ProductCategoryOption,
   type AdminVariant,
   type ProductInput,
   type VariantInput,
@@ -81,7 +81,7 @@ export default function AdminProductEditorPage() {
   const isEditing = productId !== null;
 
   const confirmation = useConfirmation();
-  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [categories, setCategories] = useState<ProductCategoryOption[]>([]);
   const [form, setForm] = useState<ProductForm>(emptyProduct);
   const [variants, setVariants] = useState<AdminVariant[]>([]);
   const [variantForm, setVariantForm] = useState<VariantForm>(emptyVariant);
@@ -99,7 +99,7 @@ export default function AdminProductEditorPage() {
       setLoading(true);
 
       try {
-        const categoryData = await getAdminCategories();
+        const categoryData = await getProductCategoryOptions();
 
         if (cancelled) return;
         setCategories(categoryData);
