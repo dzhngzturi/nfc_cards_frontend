@@ -24,8 +24,7 @@ import { Label } from "@/components/ui/label";
 import { formatEURFromCents } from "@/utils/formatPrice";
 import {
   resolveCartRows,
-  calculateCartTotal,
-  areCartRowsValid,
+  summarizeCartPricing,
 } from "@/features/commerce/cartPricing";
 import { toOrderItemsPayload } from "@/features/commerce/orderPayload";
 import { getTemporaryUploadError } from "@/features/commerce/temporaryUploads";
@@ -110,8 +109,8 @@ export default function CartCheckoutPage() {
   }, []);
 
   const rows = resolveCartRows(items, products);
-  const allValid = !loading && !loadError && areCartRowsValid(rows);
-  const total = calculateCartTotal(rows);
+  const { total, error: pricingError } = summarizeCartPricing(rows);
+  const allValid = !loading && !loadError && total !== null;
   const uploadIssue = items.some((item) =>
     Boolean(getTemporaryUploadError(item.customization)),
   );
@@ -152,6 +151,14 @@ export default function CartCheckoutPage() {
       !paymentMethod
     )
       return;
+    // Validate the actual snapshot before creating an idempotency key.
+    let orderItems: CreateOrderPayload["items"];
+    try {
+      orderItems = toOrderItemsPayload(items);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Невалидни артикули.");
+      return;
+    }
     submittingRef.current = true;
     setSubmitError("");
     setSubmitting(true);
@@ -164,7 +171,7 @@ export default function CartCheckoutPage() {
         customer_email: email.trim(),
         customer_phone: normalizePhone(phone),
         shipping_address: address.trim(),
-        items: toOrderItemsPayload(items),
+        items: orderItems,
       };
       const order = await createOrder(payload);
       const orderId = order?.id;
@@ -341,7 +348,7 @@ export default function CartCheckoutPage() {
                 <p className="text-sm text-neutral-500">Количката е празна.</p>
               )}
               <div className="space-y-4">
-                {rows.map(({ item, product, variant, lineTotal, valid }) => (
+                {rows.map(({ item, product, variant, lineTotal, issue }) => (
                   <div key={item.cart_item_id} className="text-sm">
                     <div className="flex justify-between gap-3">
                       <div>
@@ -370,10 +377,9 @@ export default function CartCheckoutPage() {
                           : "Недостъпен"}
                       </span>
                     </div>
-                    {!valid && !loadError && (
+                    {issue && !loadError && (
                       <p className="mt-1 text-xs text-red-600">
-                        Продуктът или вариантът трябва да се провери в
-                        количката.
+                        {issue}
                       </p>
                     )}
                   </div>
@@ -382,12 +388,18 @@ export default function CartCheckoutPage() {
               <Separator className="my-4" />
               <div className="flex justify-between font-bold">
                 <span>Общо</span>
-                <span>{allValid ? formatEURFromCents(total) : "—"}</span>
+                <span>{allValid && total !== null ? formatEURFromCents(total) : "—"}</span>
               </div>
               <p className="mt-2 text-xs text-neutral-500">
                 Окончателната цена се потвърждава от сървъра. Доставката се
                 уточнява при потвърждение.
               </p>
+              {!loadError && items.length > 0 && pricingError && (
+                <div role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                  {pricingError}{" "}
+                  <Link to="/cart" className="font-semibold underline">Назад към количката</Link>
+                </div>
+              )}
               {uploadIssue && (
                 <div
                   role="alert"

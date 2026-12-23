@@ -1,6 +1,12 @@
+import type { CartItem } from "./cart";
 import type { OrderDraft, ProductCustomization } from "./types";
 
+// Match Laravel StoreOrderRequest.
+export const MAX_CART_LINES = 50;
 export const MAX_QUANTITY = 100;
+export const MAX_CUSTOMIZATION_LENGTH = 5000;
+
+export const CART_LIMIT_ERROR = `Количката може да съдържа най-много ${MAX_CART_LINES} реда. Премахни излишните артикули.`;
 
 export function isRecord(
     value: unknown,
@@ -110,4 +116,26 @@ export function isOrderDraft(
         isValidQuantity(value.quantity) &&
         isCustomization(value.customization)
     );
+}
+
+export function isCartItem(value: unknown): value is CartItem {
+    return isRecord(value) &&
+        typeof value.cart_item_id === "string" &&
+        value.cart_item_id.trim().length > 0 &&
+        isOrderDraft(value);
+}
+
+export function getCartItemsError(items: readonly unknown[]): string | null {
+    if (items.length === 0) return "Количката е празна.";
+    if (items.length > MAX_CART_LINES) return CART_LIMIT_ERROR;
+
+    const seen = new Set<string>();
+    for (const item of items) {
+        if (!isCartItem(item) || seen.has(item.cart_item_id)) {
+            return "Количката съдържа невалидни или дублирани артикули.";
+        }
+        seen.add(item.cart_item_id);
+    }
+
+    return null;
 }

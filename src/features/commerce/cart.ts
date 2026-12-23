@@ -5,7 +5,9 @@ import type {
 } from "./types";
 
 import {
-  isRecord,
+  isCartItem,
+  MAX_CART_LINES,
+  CART_LIMIT_ERROR,
   isOrderDraft,
   isCustomization,
   isValidQuantity,
@@ -15,21 +17,10 @@ import {
 import { generateUUID } from "../../utils/uuid";
 
 const CART_STORAGE_KEY = "turitech_cart_v1";
-const MAX_CART_LINES = 100;
 
 export type CartItem = OrderDraft & {
   cart_item_id: string;
 };
-
-function isCartItem(value: unknown): value is CartItem {
-  if (!isRecord(value)) return false;
-
-  return (
-    typeof value.cart_item_id === "string" &&
-    value.cart_item_id.length > 0 &&
-    isOrderDraft(value)
-  );
-}
 
 function storage(): Storage | null {
   try {
@@ -65,8 +56,7 @@ function readCart(): CartItem[] {
         seen.add(item.cart_item_id);
 
         return true;
-      })
-      .slice(0, MAX_CART_LINES);
+      });
   } catch {
     return [];
   }
@@ -111,7 +101,7 @@ export function addToCart(draft: OrderDraft): CartItem {
   const items = readCart();
 
   if (items.length >= MAX_CART_LINES) {
-    throw new Error("Количката е пълна.");
+    throw new Error(CART_LIMIT_ERROR);
   }
 
   const item: CartItem = {

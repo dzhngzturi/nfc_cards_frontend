@@ -13,8 +13,7 @@ import {
 import { formatEURFromCents } from "@/utils/formatPrice";
 import {
   resolveCartRows,
-  calculateCartTotal,
-  areCartRowsValid,
+  summarizeCartPricing,
   calculateCartQuantity,
 } from "@/features/commerce/cartPricing";
 
@@ -22,6 +21,7 @@ import {
   getTemporaryUploadError,
   hasTemporaryUploadIssue,
 } from "@/features/commerce/temporaryUploads";
+import { MAX_QUANTITY } from "@/features/commerce/validation";
 import { replaceCartLogo } from "@/features/commerce/replaceCartLogo";
 
 export default function CartPage() {
@@ -57,7 +57,8 @@ export default function CartPage() {
 
   const rows = resolveCartRows(items, products);
 
-  const allValid = !loading && !error && areCartRowsValid(rows);
+  const { total, error: pricingError } = summarizeCartPricing(rows);
+  const allValid = !loading && !error && total !== null;
 
   const hasUploadIssues = items.some((item) =>
     hasTemporaryUploadIssue(item.customization, now),
@@ -83,7 +84,6 @@ export default function CartPage() {
     }
   }
 
-  const total = calculateCartTotal(rows);
   const totalQuantity = calculateCartQuantity(items);
 
   function changeQuantity(item: CartItem, next: number) {
@@ -153,7 +153,7 @@ export default function CartPage() {
         ) : (
           <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_300px]">
             <section className="space-y-3">
-              {rows.map(({ item, product, variant, unitPrice, lineTotal }) => (
+              {rows.map(({ item, product, variant, unitPrice, lineTotal, issue }) => (
                 <article
                   key={item.cart_item_id}
                   className="rounded-2xl border border-neutral-200 bg-white p-5"
@@ -197,6 +197,9 @@ export default function CartPage() {
                       <Trash2 size={17} /> Премахни
                     </button>
                   </div>
+                  {issue && !productsError && (
+                    <p role="alert" className="mt-4 text-sm text-red-700">{issue}</p>
+                  )}
                   {hasTemporaryUploadIssue(item.customization, now) && (
                     <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                       <p role="alert">
@@ -236,7 +239,7 @@ export default function CartPage() {
                       </span>
                       <button
                         type="button"
-                        disabled={item.quantity >= 100}
+                        disabled={item.quantity >= MAX_QUANTITY}
                         onClick={() => changeQuantity(item, item.quantity + 1)}
                         className="rounded-lg border p-2 disabled:opacity-30"
                         aria-label="Увеличи количество"
@@ -259,11 +262,14 @@ export default function CartPage() {
               </div>
               <div className="mt-4 flex justify-between border-t pt-4 text-lg font-bold">
                 <span>Общо</span>
-                <span>{allValid ? formatEURFromCents(total) : "—"}</span>
+                <span>{allValid && total !== null ? formatEURFromCents(total) : "—"}</span>
               </div>
               <p className="mt-3 text-xs text-neutral-500">
                 Окончателната цена се потвърждава от сървъра при поръчка.
               </p>
+              {!productsError && pricingError && (
+                <p role="alert" className="mt-3 text-sm text-red-700">{pricingError}</p>
+              )}
               <button
                 type="button"
                 disabled={
@@ -273,13 +279,22 @@ export default function CartPage() {
                   uploadingId !== null
                 }
                 onClick={() => {
+                  const latestItems = getCart();
                   if (
                     uploadingRef.current ||
-                    getCart().some((item) =>
+                    latestItems.some((item) =>
                       hasTemporaryUploadIssue(item.customization),
                     )
                   ) {
+                    setItems(latestItems);
                     setNow(Date.now());
+                    return;
+                  }
+                  const latest = summarizeCartPricing(
+                    resolveCartRows(latestItems, products),
+                  );
+                  if (latest.error) {
+                    setItems(latestItems);
                     return;
                   }
                   navigate("/checkout");
