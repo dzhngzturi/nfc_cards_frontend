@@ -1,59 +1,46 @@
-import React, { useEffect, useState } from "react";
-import api from "../api/client";
-import { AuthContext, isAdministrativeRole, type User } from "./auth";
+import React, { useEffect, useSyncExternalStore } from "react";
+import { authSession } from "../api/client";
+import { SESSION_TOKEN_KEY } from "./session";
+import { AuthContext, isAdministrativeRole } from "./auth";
 
 export const AuthProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-
-  const [loading, setLoading] = useState(() =>
-    Boolean(localStorage.getItem("token")),
-  );
+  const session = useSyncExternalStore(authSession.subscribe, authSession.getSnapshot);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
+    const refresh = () => { void authSession.refresh(); };
+    const storageChanged = (event: StorageEvent) => {
+      if (event.key === SESSION_TOKEN_KEY || event.key === null) refresh();
+    };
+    const visible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
 
-    if (!token) return;
+    window.addEventListener("storage", storageChanged);
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", visible);
+    refresh();
 
-    api
-      .get<User>("/me")
-      .then((res) => setUser(res.data))
-      .catch(() => {
-        localStorage.removeItem("token");
-        setUser(null);
-      })
-      .finally(() => setLoading(false));
+    return () => {
+      window.removeEventListener("storage", storageChanged);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", visible);
+    };
   }, []);
 
-  const login = async (email: string, password: string) => {
-    const res = await api.post<{
-      user: User;
-      token: string;
-    }>("/login", {
-      email,
-      password,
-    });
-
-    localStorage.setItem("token", res.data.token);
-    setUser(res.data.user);
-  };
-
-  const logout = async () => {
-    try {
-      await api.post("/logout");
-    } catch {
-      // игнор
-    }
-
-    localStorage.removeItem("token");
-    setUser(null);
-  };
-
-  const isAdmin = isAdministrativeRole(user?.role);
-
   return (
-    <AuthContext.Provider value={{ user, loading, isAdmin, login, logout }}>
+    <AuthContext.Provider value={{
+      user: session.user,
+      loading: session.status === "checking",
+      sessionUnavailable: session.status === "unavailable",
+      retrySession: authSession.refresh,
+      isAdmin: isAdministrativeRole(session.user?.role),
+      login: authSession.login,
+      logout: authSession.logout,
+    }}>
       {children}
     </AuthContext.Provider>
   );

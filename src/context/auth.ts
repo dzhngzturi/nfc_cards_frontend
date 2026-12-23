@@ -37,6 +37,8 @@ export function canAccessAdminPath(user: User | null, path: string): boolean {
 type AuthContextType = {
     user: User | null;
     loading: boolean;
+    sessionUnavailable: boolean;
+    retrySession: () => Promise<void>;
     isAdmin: boolean;
     login: (email: string, password: string) => Promise<void>;
     logout: () => Promise<void>;

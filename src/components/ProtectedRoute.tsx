@@ -13,11 +13,12 @@ const ProtectedRoute: React.FC<Props> = ({
   requireAdmin = false,
   requireSuperAdmin = false,
 }) => {
-  const { user, loading, isAdmin } = useAuth();
+  const { user, loading, isAdmin, sessionUnavailable, retrySession, logout } =
+    useAuth();
 
   const { pathname } = useLocation();
 
-  if (loading) {
+  if (loading || sessionUnavailable) {
     return (
       <div
         className="flex min-h-screen w-full items-center justify-center bg-[#f7f7f5] px-4 text-[#111111]"
@@ -37,9 +38,33 @@ const ProtectedRoute: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#e5e5e2] border-t-[#111111]" />
-
-          <p className="text-xs text-[#777777]">Зареждане на профила...</p>
+          {sessionUnavailable ? (
+            <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+              <p className="text-sm text-[#666666]" role="alert">
+                Временно не можем да проверим сесията. Провери връзката си и
+                опитай отново.
+              </p>
+              <button
+                type="button"
+                className="rounded-xl bg-[#111111] px-4 py-2.5 text-sm font-semibold text-white"
+                onClick={() => void retrySession()}
+              >
+                Опитай отново
+              </button>
+              <button
+                type="button"
+                className="text-sm text-[#666666]"
+                onClick={() => void logout()}
+              >
+                Изход
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#e5e5e2] border-t-[#111111]" />
+              <p className="text-xs text-[#777777]">Зареждане на профила...</p>
+            </>
+          )}
         </div>
       </div>
     );
@@ -56,7 +81,8 @@ const ProtectedRoute: React.FC<Props> = ({
     return <Navigate to="/dashboard/profile" replace />;
   }
 
-  return children;
+  // Never reuse dashboard state when a different account signs in.
+  return <React.Fragment key={user.id}>{children}</React.Fragment>;
 };
 
 export default ProtectedRoute;

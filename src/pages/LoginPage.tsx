@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { isAxiosError } from "axios";
+import { SessionError } from "../context/session";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/auth";
 
@@ -6,19 +8,41 @@ const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("ivan@example.com");
-  const [password, setPassword] = useState("password");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError("");
+    setSubmitting(true);
 
     try {
-      await login(email, password);
-      navigate("/dashboard/profile");
-    } catch {
-      setError("Невалиден email или парола");
+      await login(email.trim(), password);
+      navigate("/dashboard/profile", { replace: true });
+    } catch (error) {
+      if (isAxiosError(error)) {
+        const status = error.response?.status;
+        if (status === 401 || status === 403 || status === 422) {
+          setError("Невалиден email или парола.");
+        } else if (status === 429) {
+          setError("Твърде много опити за вход. Опитай отново след малко.");
+        } else {
+          setError(
+            "Входът временно не е достъпен. Провери връзката си и опитай отново.",
+          );
+        }
+      } else {
+        setError(
+          error instanceof SessionError
+            ? error.message
+            : "Неуспешен вход. Опитай отново.",
+        );
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -45,7 +69,10 @@ const LoginPage: React.FC = () => {
           </div>
 
           {error && (
-            <div className="mb-4 rounded-xl bg-red-500/90 px-3 py-2 text-xs text-center">
+            <div
+              role="alert"
+              className="mb-4 rounded-xl bg-red-500/90 px-3 py-2 text-xs text-center"
+            >
               {error}
             </div>
           )}
@@ -57,6 +84,10 @@ const LoginPage: React.FC = () => {
               </label>
               <input
                 type="email"
+                autoComplete="username"
+                required
+                disabled={submitting}
+                maxLength={255}
                 className="w-full rounded-xl bg-slate-900/60 border border-white/15 px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-transparent"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -70,6 +101,9 @@ const LoginPage: React.FC = () => {
               </label>
               <input
                 type="password"
+                autoComplete="current-password"
+                required
+                disabled={submitting}
                 className="w-full rounded-xl bg-slate-900/60 border border-white/15 px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-transparent"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -79,16 +113,12 @@ const LoginPage: React.FC = () => {
 
             <button
               type="submit"
-              className="w-full mt-2 rounded-xl bg-gradient-to-r from-sky-400 via-cyan-400 to-emerald-400 text-slate-950 font-semibold py-2.5 text-sm shadow-lg hover:brightness-110 transition active:scale-[0.99]"
+              disabled={submitting}
+              className="w-full mt-2 rounded-xl bg-gradient-to-r from-sky-400 via-cyan-400 to-emerald-400 text-slate-950 font-semibold py-2.5 text-sm shadow-lg hover:brightness-110 transition active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Вход
+              {submitting ? "Влизане..." : "Вход"}
             </button>
           </form>
-
-          <div className="mt-5 text-[11px] text-center text-slate-300">
-            Demo: <span className="font-mono">ivan@example.com</span> /{" "}
-            <span className="font-mono">password</span>
-          </div>
         </div>
       </div>
     </div>
