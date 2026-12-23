@@ -1,4 +1,5 @@
 import api from "./client";
+import { validateAccountDetails, validateNewAccount } from "../utils/accountValidation";
 
 export type Staff = {
   id: number;
@@ -18,10 +19,10 @@ export async function getAdminStaff(): Promise<StaffList> {
   return data;
 }
 export async function createAdminStaff(input: CreateStaffInput): Promise<void> {
-  await api.post(BASE_PATH, input);
+  await api.post(BASE_PATH, { ...validateNewAccount(input), permissions: input.permissions });
 }
 export async function updateAdminStaff(id: number, input: StaffDetails): Promise<void> {
-  await api.patch(`${BASE_PATH}/${id}`, input);
+  await api.patch(`${BASE_PATH}/${id}`, validateAccountDetails(input));
 }
 export async function updateAdminStaffPermissions(id: number, permissions: string[]): Promise<void> {
   await api.patch(`${BASE_PATH}/${id}/permissions`, { permissions });

@@ -1,5 +1,6 @@
 
 import api from "./client";
+import { validateNewAccount } from "../utils/accountValidation";
 import type { Role } from "../context/auth";
 
 export type AdminUser = {
@@ -23,7 +24,7 @@ export async function createAdminUser(payload: {
   password: string;
   role: Role;
 }) {
-  await api.post("/admin/users", payload);
+  await api.post("/admin/users", { ...validateNewAccount(payload), role: payload.role });
 }
 
 export async function updateAdminUserStatus(

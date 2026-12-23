@@ -1,7 +1,8 @@
 import { getAdminPermissionLabel } from "../context/auth";
 import { useInitialLoad } from "../hooks/useInitialLoad";
 import { useCallback, useState, type FormEvent } from "react";
-import { getApiErrorMessage } from "../api/errors";
+import { getApiErrorMessage, getAccountFormErrorMessage } from "../api/errors";
+import NewAccountPasswordField from "../components/admin/NewAccountPasswordField";
 import {
   getAdminStaff,
   createAdminStaff,
@@ -73,6 +74,7 @@ export default function AdminStaffPage() {
   }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || !mode) return;
     setBusy(true);
     setError("");
     try {
@@ -86,12 +88,10 @@ export default function AdminStaffPage() {
       setPassword("");
       await load();
     } catch (e) {
-      setError(
-        getApiErrorMessage(
-          e,
-          "Операцията не беше изпълнена. Проверете връзката и опитайте отново.",
-        ),
-      );
+      const fallback = "Операцията не беше изпълнена. Проверете връзката и опитайте отново.";
+      setError(mode === "permissions"
+        ? getApiErrorMessage(e, fallback)
+        : getAccountFormErrorMessage(e, fallback));
     } finally {
       setBusy(false);
     }
@@ -189,7 +189,7 @@ export default function AdminStaffPage() {
                 <input
                   className={field}
                   required
-                  maxLength={255}
+                  disabled={busy}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -200,7 +200,7 @@ export default function AdminStaffPage() {
                   className={field}
                   required
                   type="email"
-                  maxLength={255}
+                  disabled={busy}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -208,19 +208,14 @@ export default function AdminStaffPage() {
             </div>
           )}
           {mode === "create" && (
-            <label className="block">
-              Парола (12–72 символа)
-              <input
-                className={field}
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={12}
-                maxLength={72}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
+            <NewAccountPasswordField
+              id="new-staff-password"
+              value={password}
+              onChange={setPassword}
+              inputClass={field}
+              labelClass="block"
+              disabled={busy}
+            />
           )}
           {mode !== "edit" && (
             <fieldset className="grid gap-3 sm:grid-cols-2">
@@ -232,6 +227,7 @@ export default function AdminStaffPage() {
                 >
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={permissions.includes(p)}
                     onChange={(e) =>
                       setPermissions((old) =>

@@ -16,7 +16,8 @@ import { AdminStatCards } from "../components/admin/AdminListControls";
 import { formatDate } from "../utils/formatDate";
 import { RefreshCw, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { useConfirmation } from "../hooks/useConfirmation";
-import { getApiErrorMessage } from "../api/errors";
+import { getApiErrorMessage, getAccountFormErrorMessage } from "../api/errors";
+import NewAccountPasswordField from "../components/admin/NewAccountPasswordField";
 
 const inputClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none transition focus:border-zinc-500 focus:ring-2 focus:ring-zinc-100";
@@ -65,18 +66,15 @@ const AdminUsersPage: React.FC = () => {
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (creating) return;
     setError("");
     setSuccess("");
-    if (!newName.trim() || !newEmail.trim() || !newPassword.trim()) {
-      setError("Име, имейл и парола са задължителни.");
-      return;
-    }
 
     setCreating(true);
     try {
       await createAdminUser({
-        name: newName.trim(),
-        email: newEmail.trim(),
+        name: newName,
+        email: newEmail,
         password: newPassword,
         role: newRole,
       });
@@ -87,10 +85,10 @@ const AdminUsersPage: React.FC = () => {
       await loadUsers();
       setSuccess("Потребителят е създаден успешно.");
     } catch (err) {
-      console.error(err);
-      setError(
+      setError(getAccountFormErrorMessage(
+        err,
         "Грешка при създаване на потребителя. Проверете въведените данни.",
-      );
+      ));
     } finally {
       setCreating(false);
     }
@@ -235,7 +233,7 @@ const AdminUsersPage: React.FC = () => {
           </div>
           <form
             onSubmit={handleCreate}
-            className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5"
+            className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-5"
           >
             <div>
               <label htmlFor="new-user-name" className={labelClass}>
@@ -243,6 +241,7 @@ const AdminUsersPage: React.FC = () => {
               </label>
               <input
                 id="new-user-name"
+                disabled={creating}
                 className={inputClass}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
@@ -257,6 +256,7 @@ const AdminUsersPage: React.FC = () => {
               </label>
               <input
                 id="new-user-email"
+                disabled={creating}
                 className={inputClass}
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
@@ -266,21 +266,14 @@ const AdminUsersPage: React.FC = () => {
                 required
               />
             </div>
-            <div>
-              <label htmlFor="new-user-password" className={labelClass}>
-                Парола
-              </label>
-              <input
-                id="new-user-password"
-                className={inputClass}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                type="password"
-                placeholder="Въведи парола"
-                autoComplete="new-password"
-                required
-              />
-            </div>
+            <NewAccountPasswordField
+              id="new-user-password"
+              value={newPassword}
+              onChange={setNewPassword}
+              inputClass={inputClass}
+              labelClass={labelClass}
+              disabled={creating}
+            />
             <div>
               <label htmlFor="new-user-role" className={labelClass}>
                 Роля
@@ -295,7 +288,7 @@ const AdminUsersPage: React.FC = () => {
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-zinc-950 sm:mt-[22px] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <UserPlus size={16} /> {creating ? "Създаване..." : "Добави"}
             </button>

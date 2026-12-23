@@ -1,4 +1,5 @@
 import { isAxiosError } from "axios";
+import { AccountValidationError } from "../utils/accountValidation";
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
@@ -23,4 +24,14 @@ export function getApiValidationErrorMessage(error: unknown, fallback: string): 
     }
   }
   return getApiErrorMessage(error, fallback);
+}
+
+// Do not display or log a raw Axios error from a credential form: its
+// request config can contain the submitted password.
+export function getAccountFormErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof AccountValidationError) return error.message;
+  if (isAxiosError(error) && error.response?.status === 422) {
+    return getApiValidationErrorMessage(error, fallback);
+  }
+  return fallback;
 }

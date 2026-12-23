@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { isAxiosError } from "axios";
 import { SessionError } from "../context/session";
+import { AccountValidationError } from "../utils/accountValidation";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/auth";
 
@@ -20,7 +21,7 @@ const LoginPage: React.FC = () => {
     setSubmitting(true);
 
     try {
-      await login(email.trim(), password);
+      await login(email, password);
       navigate("/dashboard/profile", { replace: true });
     } catch (error) {
       if (isAxiosError(error)) {
@@ -30,16 +31,10 @@ const LoginPage: React.FC = () => {
         } else if (status === 429) {
           setError("Твърде много опити за вход. Опитай отново след малко.");
         } else {
-          setError(
-            "Входът временно не е достъпен. Провери връзката си и опитай отново.",
-          );
+          setError("Входът временно не е достъпен. Провери връзката си и опитай отново.");
         }
       } else {
-        setError(
-          error instanceof SessionError
-            ? error.message
-            : "Неуспешен вход. Опитай отново.",
-        );
+        setError(error instanceof SessionError || error instanceof AccountValidationError ? error.message : "Неуспешен вход. Опитай отново.");
       }
     } finally {
       setSubmitting(false);
@@ -69,25 +64,22 @@ const LoginPage: React.FC = () => {
           </div>
 
           {error && (
-            <div
-              role="alert"
-              className="mb-4 rounded-xl bg-red-500/90 px-3 py-2 text-xs text-center"
-            >
+            <div role="alert" className="mb-4 rounded-xl bg-red-500/90 px-3 py-2 text-xs text-center">
               {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-200 mb-1.5">
+              <label htmlFor="login-email" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Email
               </label>
               <input
+                id="login-email"
                 type="email"
                 autoComplete="username"
                 required
                 disabled={submitting}
-                maxLength={255}
                 className="w-full rounded-xl bg-slate-900/60 border border-white/15 px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400 focus:border-transparent"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -96,10 +88,11 @@ const LoginPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-200 mb-1.5">
+              <label htmlFor="login-password" className="block text-xs font-medium text-slate-200 mb-1.5">
                 Парола
               </label>
               <input
+                id="login-password"
                 type="password"
                 autoComplete="current-password"
                 required
@@ -119,6 +112,7 @@ const LoginPage: React.FC = () => {
               {submitting ? "Влизане..." : "Вход"}
             </button>
           </form>
+
         </div>
       </div>
     </div>

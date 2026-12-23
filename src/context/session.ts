@@ -1,4 +1,5 @@
 import type { User } from "./auth";
+import { validateLoginCredentials } from "../utils/accountValidation";
 
 export const SESSION_TOKEN_KEY = "token";
 
@@ -173,6 +174,7 @@ export function createAuthSession(storage: TokenStorage, transport: SessionTrans
   }
 
   async function login(email: string, password: string): Promise<void> {
+    const credentials = validateLoginCredentials(email, password);
     adoptStoredToken();
     if (loginAttempt) throw new SessionError("Входът вече се обработва.");
     cancelVerification();
@@ -187,7 +189,7 @@ export function createAuthSession(storage: TokenStorage, transport: SessionTrans
         void refresh();
         throw new SessionError("Сесията е променена. Опитай отново.");
       }
-      const result = await transport.login(email, password, attempt.signal);
+      const result = await transport.login(credentials.email, credentials.password, attempt.signal);
       if (loginAttempt !== attempt || storage.read() !== previousToken) {
         void refresh();
         throw new SessionError("Сесията е променена. Опитай отново.");
