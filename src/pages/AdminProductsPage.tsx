@@ -1,8 +1,10 @@
 import { resolveAssetUrl } from "@/utils/assetUrl";
-import { useInitialLoad } from "../hooks/useInitialLoad";
+import { useCatalogCollection } from "../hooks/useCatalogCollection";
+import { useCatalogOperation } from "../hooks/useCatalogOperation";
+import { canReorderProducts, isSafeCatalogReference, moveCatalogItem } from "../features/catalog/validation";
 import { formatPrice } from "../utils/formatPrice";
 import { getApiValidationErrorMessage } from "../api/errors";
-import { useCallback, useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowDown,
@@ -22,109 +24,63 @@ import {
   reorderAdminProducts,
   activateAdminProduct,
   deactivateAdminProduct,
-  type ProductCategoryOption,
   type AdminProduct,
 } from "../api/adminCatalog";
 
+async function loadProducts() {
+  const [products, categories] = await Promise.all([getAdminProducts(), getProductCategoryOptions()]);
+  return { products, categories };
+}
+
 export default function AdminProductsPage() {
-  const [products, setProducts] = useState<AdminProduct[]>([]);
-  const [categories, setCategories] = useState<ProductCategoryOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<number | null>(null);
-  const [reordering, setReordering] = useState(false);
+  const collection = useCatalogCollection(loadProducts);
+  const operation = useCatalogOperation();
+  const products = collection.data?.products ?? [];
+  const categories = collection.data?.categories ?? [];
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const canReorder = canReorderProducts(search, categoryId);
+  const query = search.trim().toLocaleLowerCase();
+  const filtered = products.filter(product =>
+    (!query || product.name.toLocaleLowerCase().includes(query) || product.slug.toLocaleLowerCase().includes(query)) &&
+    (!categoryId || String(product.category_id ?? "") === categoryId)
+  );
 
-  const request = useCallback((signal?: AbortSignal) => {
-    return Promise.all([getAdminProducts(), getProductCategoryOptions()])
-      .then((data) => {
-        if (signal?.aborted) return;
-        setProducts(data[0]);
-        setCategories(data[1]);
-      })
-      .catch((err: unknown) => {
-        if (signal?.aborted) return;
-        toast.error(
-          getApiValidationErrorMessage(err, "Възникна грешка. Опитай отново."),
-        );
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
-
-  useInitialLoad(request);
-  const load = useCallback(() => {
-    return request();
-  }, [request]);
-
-  const filtered = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-
-    return products.filter((product) => {
-      const matchesSearch =
-        !query ||
-        product.name.toLocaleLowerCase().includes(query) ||
-        product.slug.toLocaleLowerCase().includes(query);
-
-      const matchesCategory =
-        !categoryId || String(product.category_id ?? "") === categoryId;
-
-      return matchesSearch && matchesCategory;
-    });
-  }, [products, search, categoryId]);
+  async function retry() {
+    if (!operation.begin()) return;
+    try { await collection.reload(); } finally { operation.finish(); }
+  }
 
   async function toggleProduct(product: AdminProduct) {
-    setBusyId(product.id);
-
+    if (collection.status !== "ready" || !operation.begin()) return;
     try {
-      if (product.is_active) {
-        await deactivateAdminProduct(product.id);
-      } else {
-        await activateAdminProduct(product.id);
-      }
-
-      toast.success("Статусът е обновен.");
-      await load();
+      if (product.is_active) await deactivateAdminProduct(product.id);
+      else await activateAdminProduct(product.id);
+      if (operation.isMounted()) toast.success("Статусът е обновен.");
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Статусът не може да бъде обновен."));
     } finally {
-      setBusyId(null);
+      if (operation.isMounted()) await collection.reload();
+      operation.finish();
     }
   }
 
   async function moveProduct(index: number, direction: -1 | 1) {
-    if (reordering || search || categoryId) return;
-
-    const nextIndex = index + direction;
-
-    if (nextIndex < 0 || nextIndex >= products.length) return;
-
-    const previous = [...products];
-    const updated = [...products];
-
-    [updated[index], updated[nextIndex]] = [updated[nextIndex], updated[index]];
-
-    setProducts(updated);
-    setReordering(true);
-
+    if (collection.status !== "ready" || !canReorder || !operation.begin()) return;
     try {
-      await reorderAdminProducts(updated.map((item) => item.id));
-      await load();
-      toast.success("Подредбата е запазена.");
+      const updated = moveCatalogItem(products, index, direction);
+      if (!updated) return;
+      await reorderAdminProducts(updated.map(item => item.id));
+      if (operation.isMounted()) toast.success("Подредбата е запазена.");
     } catch (error) {
-      setProducts(previous);
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Подредбата не може да бъде запазена."));
     } finally {
-      setReordering(false);
+      // Check the server even after an uncertain network failure. Never roll
+      // back a confirmed server write merely because its refresh failed.
+      if (operation.isMounted()) await collection.reload();
+      operation.finish();
     }
   }
-
-  const canReorder = !search.trim() && !categoryId;
 
   return (
     <div className="space-y-7">
@@ -183,10 +139,15 @@ export default function AdminProductsPage() {
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-[#e9e9e6] bg-white">
-        {loading ? (
+        {collection.status === "loading" ? (
           <div className="flex items-center justify-center gap-2 p-12 text-sm text-[#777]">
             <Loader2 size={18} className="animate-spin" />
             Зареждане...
+          </div>
+        ) : collection.status === "error" ? (
+          <div className="p-12 text-center text-sm">
+            <p role="alert" className="mb-3 text-red-600">{collection.error}</p>
+            <button type="button" disabled={operation.busy} className="rounded-xl border px-4 py-2" onClick={() => void retry()}>Опитай отново</button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center p-12 text-center">
@@ -205,9 +166,8 @@ export default function AdminProductsPage() {
         ) : (
           <div className="divide-y divide-[#efefed]">
             {filtered.map((product, index) => {
-              const firstImage = product.variants.find(
-                (variant) => variant.images?.front,
-              )?.images?.front;
+              const firstImage = product.variants.flatMap(variant => [variant.images?.front, variant.images?.back])
+                .find(isSafeCatalogReference);
 
               const firstVariant = product.variants[0];
               const price = firstVariant?.price_cents ?? product.price_cents;
@@ -245,7 +205,7 @@ export default function AdminProductsPage() {
 
                   <button
                     type="button"
-                    disabled={busyId === product.id}
+                    disabled={operation.busy}
                     onClick={() => void toggleProduct(product)}
                     className={`inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold disabled:opacity-50 ${
                       product.is_active
@@ -264,7 +224,7 @@ export default function AdminProductsPage() {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      disabled={!canReorder || reordering || index === 0}
+                      disabled={!canReorder || operation.busy || index === 0}
                       onClick={() => void moveProduct(index, -1)}
                       aria-label="Премести нагоре"
                       className="rounded-lg p-2 hover:bg-[#f5f5f3] disabled:opacity-30"
@@ -276,7 +236,7 @@ export default function AdminProductsPage() {
                       type="button"
                       disabled={
                         !canReorder ||
-                        reordering ||
+                        operation.busy ||
                         index === filtered.length - 1
                       }
                       onClick={() => void moveProduct(index, 1)}
@@ -302,7 +262,7 @@ export default function AdminProductsPage() {
       </div>
 
       <p className="text-xs text-[#999]">
-        Показани продукти: {filtered.length} от {products.length}
+        {collection.status === "ready" && `Показани продукти: ${filtered.length} от ${products.length}`}
       </p>
     </div>
   );

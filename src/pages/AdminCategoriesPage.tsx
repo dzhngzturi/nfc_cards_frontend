@@ -1,8 +1,10 @@
 import { resolveAssetUrl } from "@/utils/assetUrl";
-import { useInitialLoad } from "../hooks/useInitialLoad";
+import { useCatalogCollection } from "../hooks/useCatalogCollection";
+import { useCatalogOperation } from "../hooks/useCatalogOperation";
+import { isSafeCatalogReference, moveCatalogItem, optionalCatalogSlug, requiredCatalogText } from "../features/catalog/validation";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import { getApiValidationErrorMessage } from "../api/errors";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -21,6 +23,7 @@ import {
   getAdminCategories,
   reorderAdminCategories,
   saveAdminCategory,
+  setAdminCategoryActive,
   uploadCatalogImage,
   type AdminCategory,
   type CategoryInput,
@@ -43,47 +46,30 @@ const emptyForm = (): CategoryForm => ({
 });
 
 export default function AdminCategoriesPage() {
+  const collection = useCatalogCollection(getAdminCategories);
+  const categories = collection.data ?? [];
+  const operation = useCatalogOperation();
   const [deleteTarget, setDeleteTarget] = useState<AdminCategory | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [categories, setCategories] = useState<AdminCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [reordering, setReordering] = useState(false);
   const [editing, setEditing] = useState<AdminCategory | null>(null);
   const [form, setForm] = useState<CategoryForm>(emptyForm);
   const [editorOpen, setEditorOpen] = useState(false);
 
-  const request = useCallback((signal?: AbortSignal) => {
-    return getAdminCategories()
-      .then((data) => {
-        if (signal?.aborted) return;
-        setCategories(data);
-      })
-      .catch((err: unknown) => {
-        if (signal?.aborted) return;
-        toast.error(
-          getApiValidationErrorMessage(err, "Възникна грешка. Опитай отново."),
-        );
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
-
-  useInitialLoad(request);
-
-  const loadCategories = useCallback(() => {
-    return request();
-  }, [request]);
+  async function retry() {
+    if (!operation.begin()) return;
+    try { await collection.reload(); } finally { operation.finish(); }
+  }
 
   function openCreate() {
+    if (collection.status !== "ready" || operation.isRunning() || deleteTarget) return;
     setEditing(null);
     setForm(emptyForm());
     setEditorOpen(true);
   }
 
   function openEdit(category: AdminCategory) {
+    if (collection.status !== "ready" || operation.isRunning() || deleteTarget) return;
     setEditing(category);
     setForm({
       name: category.name,
@@ -96,7 +82,7 @@ export default function AdminCategoriesPage() {
   }
 
   function closeEditor() {
-    if (saving || uploading) return;
+    if (operation.isRunning()) return;
     setEditorOpen(false);
     setEditing(null);
     setForm(emptyForm());
@@ -104,132 +90,95 @@ export default function AdminCategoriesPage() {
 
   async function handleSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (!form.name.trim()) {
-      toast.error("Въведи име на категорията.");
-      return;
-    }
-
-    const payload: CategoryInput = {
-      name: form.name.trim(),
-      description: form.description.trim() || null,
-      image_url: form.image_url.trim() || null,
-      is_active: form.is_active,
-    };
-
-    if (form.slug.trim()) {
-      payload.slug = form.slug.trim();
-    }
-
+    if (collection.status !== "ready" || !editorOpen || !operation.begin()) return;
     setSaving(true);
-
     try {
+      const slug = optionalCatalogSlug(form.slug);
+      const payload: CategoryInput = {
+        name: requiredCatalogText(form.name, "име на категорията", 255),
+        ...(slug ? { slug } : {}),
+        description: form.description.trim() || null,
+        image_url: form.image_url.trim() || null,
+        is_active: form.is_active,
+      };
       await saveAdminCategory(payload, editing?.id);
-      toast.success(
-        editing ? "Категорията е обновена." : "Категорията е добавена.",
-      );
+      if (!operation.isMounted()) return;
+      toast.success(editing ? "Категорията е обновена." : "Категорията е добавена.");
       setEditorOpen(false);
       setEditing(null);
       setForm(emptyForm());
-      await loadCategories();
+      await collection.reload();
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."));
     } finally {
-      setSaving(false);
+      if (operation.isMounted()) setSaving(false);
+      operation.finish();
     }
   }
 
   async function handleUpload(file?: File) {
-    if (!file) return;
-
+    if (!file || !editorOpen || !operation.begin()) return;
     setUploading(true);
-
     try {
       const url = await uploadCatalogImage(file, "category");
-
-      setForm((current) => ({ ...current, image_url: url }));
-
+      if (!operation.isMounted()) return;
+      setForm(current => ({ ...current, image_url: url }));
       toast.success("Снимката е качена.");
     } catch (error) {
-      toast.error(
-        error instanceof Error && !("response" in error)
-          ? error.message
-          : getApiValidationErrorMessage(
-              error,
-              "Възникна грешка. Опитай отново.",
-            ),
-      );
+      if (operation.isMounted()) toast.error(error instanceof Error && !("response" in error)
+        ? error.message : getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."));
     } finally {
-      setUploading(false);
+      if (operation.isMounted()) setUploading(false);
+      operation.finish();
     }
   }
 
   async function handleDelete(category: AdminCategory) {
-    if (deleting) return;
-    setDeleting(true);
-
+    if (collection.status !== "ready" || !operation.begin()) return;
     try {
       await deleteAdminCategory(category.id);
-      setDeleteTarget(null);
+      if (!operation.isMounted()) return;
       toast.success("Категорията е изтрита.");
-      await loadCategories();
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Категорията не може да бъде изтрита."));
     } finally {
-      setDeleting(false);
+      if (operation.isMounted()) {
+        setDeleteTarget(null);
+        await collection.reload();
+      }
+      operation.finish();
     }
   }
 
   async function handleToggle(category: AdminCategory) {
+    if (collection.status !== "ready" || editorOpen || deleteTarget || !operation.begin()) return;
     try {
-      await saveAdminCategory(
-        {
-          name: category.name,
-          is_active: !category.is_active,
-        },
-        category.id,
-      );
-
-      toast.success("Статусът е обновен.");
-      await loadCategories();
+      await setAdminCategoryActive(category.id, !category.is_active);
+      if (operation.isMounted()) toast.success("Статусът е обновен.");
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Статусът не може да бъде обновен."));
+    } finally {
+      if (operation.isMounted()) await collection.reload();
+      operation.finish();
     }
   }
 
   async function moveCategory(index: number, direction: -1 | 1) {
-    if (reordering) return;
-
-    const nextIndex = index + direction;
-
-    if (nextIndex < 0 || nextIndex >= categories.length) return;
-
-    const previous = [...categories];
-    const updated = [...categories];
-
-    [updated[index], updated[nextIndex]] = [updated[nextIndex], updated[index]];
-
-    setCategories(updated);
-    setReordering(true);
-
+    if (collection.status !== "ready" || editorOpen || deleteTarget || !operation.begin()) return;
     try {
-      await reorderAdminCategories(updated.map((item) => item.id));
-      await loadCategories();
+      const updated = moveCatalogItem(categories, index, direction);
+      if (!updated) return;
+      await reorderAdminCategories(updated.map(item => item.id));
+      if (operation.isMounted()) toast.success("Подредбата е запазена.");
     } catch (error) {
-      setCategories(previous);
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Подредбата не може да бъде запазена."));
     } finally {
-      setReordering(false);
+      if (operation.isMounted()) await collection.reload();
+      operation.finish();
     }
   }
+
+  const listBusy = operation.busy || editorOpen || deleteTarget !== null;
 
   return (
     <div className="space-y-7">
@@ -249,6 +198,7 @@ export default function AdminCategoriesPage() {
 
         <button
           type="button"
+          disabled={collection.status !== "ready" || listBusy}
           onClick={openCreate}
           className="inline-flex items-center gap-2 rounded-xl bg-[#111] px-4 py-3 text-sm font-semibold text-white hover:bg-[#333]"
         >
@@ -258,10 +208,15 @@ export default function AdminCategoriesPage() {
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-[#e9e9e6] bg-white">
-        {loading ? (
+        {collection.status === "loading" ? (
           <div className="flex items-center justify-center gap-2 p-12 text-sm text-[#777]">
             <Loader2 size={18} className="animate-spin" />
             Зареждане...
+          </div>
+        ) : collection.status === "error" ? (
+          <div className="p-12 text-center text-sm">
+            <p role="alert" className="mb-3 text-red-600">{collection.error}</p>
+            <button type="button" disabled={operation.busy} className="rounded-xl border px-4 py-2" onClick={() => void retry()}>Опитай отново</button>
           </div>
         ) : categories.length === 0 ? (
           <div className="flex flex-col items-center p-12 text-center">
@@ -279,7 +234,7 @@ export default function AdminCategoriesPage() {
                 className="flex flex-wrap items-center gap-4 p-4 sm:p-5"
               >
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f5f5f3]">
-                  {category.image_url ? (
+                  {isSafeCatalogReference(category.image_url) ? (
                     <img
                       src={resolveAssetUrl(category.image_url)}
                       alt={category.name}
@@ -300,6 +255,7 @@ export default function AdminCategoriesPage() {
 
                 <button
                   type="button"
+                  disabled={listBusy}
                   onClick={() => void handleToggle(category)}
                   className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                     category.is_active
@@ -313,7 +269,7 @@ export default function AdminCategoriesPage() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    disabled={reordering || index === 0}
+                    disabled={listBusy || index === 0}
                     onClick={() => void moveCategory(index, -1)}
                     aria-label="Премести нагоре"
                     className="rounded-lg p-2 hover:bg-[#f5f5f3] disabled:opacity-30"
@@ -322,7 +278,7 @@ export default function AdminCategoriesPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={reordering || index === categories.length - 1}
+                    disabled={listBusy || index === categories.length - 1}
                     onClick={() => void moveCategory(index, 1)}
                     aria-label="Премести надолу"
                     className="rounded-lg p-2 hover:bg-[#f5f5f3] disabled:opacity-30"
@@ -331,6 +287,7 @@ export default function AdminCategoriesPage() {
                   </button>
                   <button
                     type="button"
+                    disabled={listBusy}
                     onClick={() => openEdit(category)}
                     aria-label="Редактирай"
                     className="rounded-lg p-2 hover:bg-[#f5f5f3]"
@@ -339,7 +296,8 @@ export default function AdminCategoriesPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeleteTarget(category)}
+                    disabled={listBusy}
+                    onClick={() => { if (!operation.isRunning()) setDeleteTarget(category); }}
                     aria-label="Изтрий"
                     className="rounded-lg p-2 text-red-600 hover:bg-red-50"
                   >
@@ -366,6 +324,7 @@ export default function AdminCategoriesPage() {
               </h2>
               <button
                 type="button"
+                disabled={operation.busy}
                 onClick={closeEditor}
                 aria-label="Затвори"
                 className="rounded-lg p-2 hover:bg-[#f5f5f3]"
@@ -378,6 +337,7 @@ export default function AdminCategoriesPage() {
               onSubmit={(event) => void handleSave(event)}
               className="space-y-5"
             >
+              <fieldset disabled={operation.busy} className="min-w-0 space-y-5 border-0 p-0">
               <div>
                 <label
                   htmlFor="category-name"
@@ -438,7 +398,7 @@ export default function AdminCategoriesPage() {
                   Снимка на категорията
                 </label>
 
-                {form.image_url && (
+                {isSafeCatalogReference(form.image_url) && (
                   <img
                     src={resolveAssetUrl(form.image_url)}
                     alt="Преглед"
@@ -456,11 +416,13 @@ export default function AdminCategoriesPage() {
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
-                    disabled={uploading}
+                    disabled={operation.busy}
                     className="hidden"
-                    onChange={(event) =>
-                      void handleUpload(event.target.files?.[0])
-                    }
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      void handleUpload(file);
+                    }}
                   />
                 </label>
 
@@ -497,7 +459,7 @@ export default function AdminCategoriesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || uploading}
+                  disabled={operation.busy}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#111] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {saving ? (
@@ -508,6 +470,7 @@ export default function AdminCategoriesPage() {
                   Запази
                 </button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>
@@ -515,11 +478,11 @@ export default function AdminCategoriesPage() {
       <ConfirmModal
         open={deleteTarget !== null}
         title="Изтриване на категория"
-        description={`Да изтрием ли категория „${deleteTarget?.name ?? ""}“? Продуктите ще останат без категория.`}
+        description={`Да изтрием ли категория „${deleteTarget?.name ?? ""}“? Категорията трябва да няма продукти.`}
         confirmText="Изтрий"
         danger
-        loading={deleting}
-        onClose={() => setDeleteTarget(null)}
+        loading={operation.busy}
+        onClose={() => { if (!operation.isRunning()) setDeleteTarget(null); }}
         onConfirm={() => {
           if (deleteTarget) void handleDelete(deleteTarget);
         }}

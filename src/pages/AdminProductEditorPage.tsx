@@ -3,6 +3,9 @@ import ConfirmModal from "@/components/ui/ConfirmModal";
 import { useConfirmation } from "@/hooks/useConfirmation";
 import { getApiValidationErrorMessage } from "../api/errors";
 import { useEffect, useState } from "react";
+import { useCatalogOperation } from "../hooks/useCatalogOperation";
+import { isSafeCatalogReference, parseProductRoute } from "../features/catalog/validation";
+import { emptyProduct, emptyVariant, productFormFromServer, variantFormFromServer, buildProductInput, buildVariantInput, loadCatalogEditor, type ProductForm, type VariantForm } from "../features/catalog/editor";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -15,6 +18,7 @@ import {
 import toast from "react-hot-toast";
 import {
   getProductCategoryOptions,
+  assertAdminProductResponse,
   getAdminProduct,
   getAdminVariants,
   saveAdminProduct,
@@ -23,61 +27,31 @@ import {
   uploadCatalogImage,
   type ProductCategoryOption,
   type AdminVariant,
-  type ProductInput,
-  type VariantInput,
 } from "../api/adminCatalog";
 
 import { formatEURFromCents } from "../utils/formatPrice";
-import { decimalToCents, centsToPriceInput } from "../utils/money";
 import CatalogPriceField from "../components/admin/CatalogPriceField";
 
-type ProductForm = {
-  name: string;
-  slug: string;
-  description: string;
-  price: string;
-  type: string;
-  category_id: string;
-  is_active: boolean;
-};
-
-type VariantForm = {
-  name: string;
-  slug: string;
-  price: string;
-  is_active: boolean;
-  is_custom_design: boolean;
-  front: string;
-  back: string;
-};
-
-const emptyProduct = (): ProductForm => ({
-  name: "",
-  slug: "",
-  description: "",
-  price: "",
-  type: "single_card",
-  category_id: "",
-  is_active: true,
-});
-
-const emptyVariant = (): VariantForm => ({
-  name: "",
-  slug: "",
-  price: "",
-  is_active: true,
-  is_custom_design: false,
-  front: "",
-  back: "",
-});
+const editorReaders = { categories: getProductCategoryOptions, product: getAdminProduct, variants: getAdminVariants };
 
 export default function AdminProductEditorPage() {
   const { id } = useParams<{ id: string }>();
+  let productId: number | null;
+  try { productId = parseProductRoute(id); }
+  catch {
+    return <div className="py-12 text-center text-sm text-red-600">
+      Невалиден продукт. <Link className="underline" to="/dashboard/admin/products">Всички продукти</Link>
+    </div>;
+  }
+  // Remount the entire editor (including drafts, modal and operation locks)
+  // whenever the route changes. Old product data never belongs to a new route.
+  return <ProductEditor key={productId ?? "new"} productId={productId} />;
+}
+
+function ProductEditor({ productId }: { productId: number | null }) {
   const navigate = useNavigate();
-
-  const productId = id ? Number(id) : null;
   const isEditing = productId !== null;
-
+  const operation = useCatalogOperation();
   const confirmation = useConfirmation();
   const [categories, setCategories] = useState<ProductCategoryOption[]>([]);
   const [form, setForm] = useState<ProductForm>(emptyProduct);
@@ -90,125 +64,76 @@ export default function AdminProductEditorPage() {
   const [savingVariant, setSavingVariant] = useState(false);
   const [uploading, setUploading] = useState<"front" | "back" | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [variantLoadError, setVariantLoadError] = useState(false);
+
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      setLoading(true);
-
-      try {
-        const categoryData = await getProductCategoryOptions();
-
-        if (cancelled) return;
-        setCategories(categoryData);
-
-        if (productId !== null) {
-          if (!Number.isInteger(productId) || productId <= 0) {
-            throw new Error("Невалиден продукт.");
-          }
-
-          const [product, variantData] = await Promise.all([
-            getAdminProduct(productId),
-            getAdminVariants(productId),
-          ]);
-
-          if (cancelled) return;
-
-          setForm({
-            name: product.name,
-            slug: product.slug,
-            description: product.description ?? "",
-            price: centsToPriceInput(product.price_cents),
-            type: product.type,
-            category_id: product.category_id ? String(product.category_id) : "",
-            is_active: product.is_active,
-          });
-
-          setVariants(variantData);
-        } else {
-          setForm(emptyProduct());
-          setVariants([]);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          toast.error(
-            getApiValidationErrorMessage(
-              error,
-              "Възникна грешка. Опитай отново.",
-            ),
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    void load();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [productId]);
+    const controller = new AbortController();
+    void loadCatalogEditor(productId, editorReaders).then((result) => {
+      if (controller.signal.aborted) return;
+      setCategories(result.categories);
+      setForm(result.form);
+      setVariants(result.variants);
+      setEditingVariantId(null);
+      setVariantForm(emptyVariant());
+      setLoadError(null);
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      setLoadError(getApiValidationErrorMessage(error, "Продуктът не може да бъде зареден."));
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [productId, attempt]);
 
   async function refreshVariants() {
-    if (!productId) return;
-    const data = await getAdminVariants(productId);
-    setVariants(data);
+    if (productId === null || !operation.isMounted()) return;
+    try {
+      const data = await getAdminVariants(productId);
+      if (!operation.isMounted()) return;
+      setVariants(data);
+      setVariantLoadError(false);
+    } catch {
+      if (!operation.isMounted()) return;
+      setVariantLoadError(true);
+      toast.error("Промените не могат да бъдат проверени. Зареди вариантите отново.");
+    }
+  }
+
+  async function retryVariants() {
+    if (!operation.begin()) return;
+    try { await refreshVariants(); }
+    finally { operation.finish(); }
   }
 
   async function handleSaveProduct(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
-
-    if (!form.name.trim()) {
-      toast.error("Въведи име на продукта.");
-      return;
-    }
-
+    if (loading || loadError || !operation.begin()) return;
     setSaving(true);
-
     try {
-      const payload: ProductInput = {
-        name: form.name.trim(),
-        description: form.description.trim() || null,
-        price_cents: decimalToCents(form.price),
-        type: form.type.trim(),
-        category_id: form.category_id ? Number(form.category_id) : null,
-        is_active: form.is_active,
-      };
-
-      if (form.slug.trim()) {
-        payload.slug = form.slug.trim();
-      }
-
+      const payload = buildProductInput(form, categories);
       const saved = await saveAdminProduct(payload, productId ?? undefined);
+      if (!operation.isMounted()) return;
+      assertAdminProductResponse(saved, productId ?? undefined);
       toast.success("Продуктът е запазен.");
-
       if (!isEditing) {
-        navigate(`/dashboard/admin/products/${saved.id}`, {
-          replace: true,
-        });
+        navigate(`/dashboard/admin/products/${saved.id}`, { replace: true });
+      } else {
+        setForm(productFormFromServer(saved));
       }
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."));
     } finally {
-      setSaving(false);
+      if (operation.isMounted()) setSaving(false);
+      operation.finish();
     }
   }
 
   function editVariant(variant: AdminVariant) {
+    if (operation.isRunning() || variantLoadError || variant.product_id !== productId) return;
     setEditingVariantId(variant.id);
-    setVariantForm({
-      name: variant.name,
-      slug: variant.slug,
-      price: centsToPriceInput(variant.price_cents),
-      is_active: variant.is_active,
-      is_custom_design: variant.is_custom_design,
-      front: variant.images?.front ?? "",
-      back: variant.images?.back ?? "",
-    });
+    setVariantForm(variantFormFromServer(variant));
   }
 
   function resetVariant() {
@@ -218,100 +143,58 @@ export default function AdminProductEditorPage() {
 
   async function handleSaveVariant(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    if (!productId || savingVariant || uploading !== null) return;
-
-    if (!variantForm.name.trim()) {
-      toast.error("Въведи име на варианта.");
-      return;
-    }
-
+    if (productId === null || variantLoadError || !operation.begin()) return;
     setSavingVariant(true);
-
     try {
-      const payload: VariantInput = {
-        name: variantForm.name.trim(),
-        price_cents: decimalToCents(variantForm.price),
-        is_active: variantForm.is_active,
-        is_custom_design: variantForm.is_custom_design,
-        images:
-          variantForm.front || variantForm.back
-            ? {
-                front: variantForm.front,
-                back: variantForm.back,
-              }
-            : null,
-      };
-
-      if (variantForm.slug.trim()) {
-        payload.slug = variantForm.slug.trim();
-      }
-
+      const payload = buildVariantInput(variantForm, editingVariantId);
       await saveAdminVariant(productId, payload, editingVariantId ?? undefined);
-
+      if (!operation.isMounted()) return;
       toast.success("Вариантът е запазен.");
       resetVariant();
       await refreshVariants();
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."));
     } finally {
-      setSavingVariant(false);
+      if (operation.isMounted()) setSavingVariant(false);
+      operation.finish();
     }
   }
 
-  async function handleDeactivateVariant(
-    variant: AdminVariant,
-    confirmed = false,
-  ) {
-    if (!productId) return;
-
+  async function handleDeactivateVariant(variant: AdminVariant, confirmed = false) {
+    if (productId === null || variant.product_id !== productId || variantLoadError || operation.isRunning()) return;
     if (!confirmed) {
-      confirmation.request(
-        `Да деактивираме ли „${variant.name}“?`,
-        () => handleDeactivateVariant(variant, true),
-        true,
-      );
+      confirmation.request(`Да деактивираме ли „${variant.name}“?`, () => handleDeactivateVariant(variant, true), true);
       return;
     }
-
+    if (!operation.begin()) return;
     try {
       await deactivateAdminVariant(productId, variant.id);
+      if (!operation.isMounted()) return;
+      if (editingVariantId === variant.id) resetVariant();
       toast.success("Вариантът е деактивиран.");
       await refreshVariants();
     } catch (error) {
-      toast.error(
-        getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
-      );
-    }
+      if (operation.isMounted()) toast.error(getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."));
+    } finally { operation.finish(); }
   }
 
-  async function handleImageUpload(
-    file: File | undefined,
-    side: "front" | "back",
-  ) {
-    if (!file) return;
-
+  async function handleImageUpload(file: File | undefined, side: "front" | "back") {
+    if (!file || variantLoadError || !operation.begin()) return;
     setUploading(side);
-
     try {
       const url = await uploadCatalogImage(file, "product");
-
+      if (!operation.isMounted()) return;
       setVariantForm((current) => ({ ...current, [side]: url }));
-
       toast.success("Изображението е качено.");
     } catch (error) {
-      toast.error(
+      if (operation.isMounted()) toast.error(
         error instanceof Error && !("response" in error)
           ? error.message
-          : getApiValidationErrorMessage(
-              error,
-              "Възникна грешка. Опитай отново.",
-            ),
+          : getApiValidationErrorMessage(error, "Възникна грешка. Опитай отново."),
       );
     } finally {
-      setUploading(null);
+      if (operation.isMounted()) setUploading(null);
+      operation.finish();
     }
   }
 
@@ -322,6 +205,18 @@ export default function AdminProductEditorPage() {
         Зареждане...
       </div>
     );
+  }
+
+  if (loadError) {
+    return <div className="py-12 text-center text-sm">
+      <p role="alert" className="mb-4 text-red-600">{loadError}</p>
+      <button type="button" className="rounded-xl border px-4 py-2" onClick={() => {
+        setLoading(true);
+        setLoadError(null);
+        setAttempt(value => value + 1);
+      }}>Опитай отново</button>
+      <Link className="ml-4 underline" to="/dashboard/admin/products">Всички продукти</Link>
+    </div>;
   }
 
   return (
@@ -349,6 +244,7 @@ export default function AdminProductEditorPage() {
         onSubmit={(event) => void handleSaveProduct(event)}
         className="space-y-5 rounded-2xl border border-[#e9e9e6] bg-white p-5 sm:p-7"
       >
+        <fieldset disabled={operation.busy} className="min-w-0 space-y-5 border-0 p-0">
         <h2 className="text-lg font-bold">Информация за продукта</h2>
 
         <div className="grid gap-5 sm:grid-cols-2">
@@ -411,7 +307,7 @@ export default function AdminProductEditorPage() {
             value={form.price}
             onChange={(price) => setForm((current) => ({ ...current, price }))}
             inputClass="w-full rounded-xl border border-[#ddd] px-4 py-3 outline-none focus:border-[#111]"
-            disabled={saving}
+            disabled={operation.busy}
           />
         </div>
 
@@ -442,7 +338,7 @@ export default function AdminProductEditorPage() {
         <div className="flex justify-end border-t border-[#eee] pt-5">
           <button
             type="submit"
-            disabled={saving}
+            disabled={operation.busy}
             className="inline-flex items-center gap-2 rounded-xl bg-[#111] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
           >
             {saving ? (
@@ -453,6 +349,7 @@ export default function AdminProductEditorPage() {
             Запази продукта
           </button>
         </div>
+        </fieldset>
       </form>
 
       {productId !== null && (
@@ -464,7 +361,13 @@ export default function AdminProductEditorPage() {
             </p>
           </div>
 
-          {variants.length > 0 && (
+          {variantLoadError && (
+            <div role="alert" className="rounded-xl border border-red-200 p-4 text-sm text-red-600">
+              Вариантите не са актуални.
+              <button type="button" disabled={operation.busy} className="ml-3 underline" onClick={() => void retryVariants()}>Зареди отново</button>
+            </div>
+          )}
+          {!variantLoadError && variants.length > 0 && (
             <div className="divide-y divide-[#eee] rounded-xl border border-[#eee]">
               {variants.map((variant) => (
                 <div
@@ -472,9 +375,9 @@ export default function AdminProductEditorPage() {
                   className="flex flex-wrap items-center gap-4 p-4"
                 >
                   <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-lg bg-[#f5f5f3]">
-                    {variant.images?.front ? (
+                    {isSafeCatalogReference(variant.images?.front) || isSafeCatalogReference(variant.images?.back) ? (
                       <img
-                        src={resolveAssetUrl(variant.images.front)}
+                        src={resolveAssetUrl(isSafeCatalogReference(variant.images?.front) ? variant.images?.front : variant.images?.back)}
                         alt={variant.name}
                         className="h-full w-full object-contain"
                       />
@@ -494,6 +397,7 @@ export default function AdminProductEditorPage() {
 
                   <button
                     type="button"
+                    disabled={operation.busy || confirmation.modalProps.open}
                     onClick={() => editVariant(variant)}
                     className="rounded-lg border border-[#ddd] px-3 py-2 text-xs font-semibold"
                   >
@@ -503,6 +407,7 @@ export default function AdminProductEditorPage() {
                   {variant.is_active && (
                     <button
                       type="button"
+                      disabled={operation.busy || confirmation.modalProps.open}
                       onClick={() => void handleDeactivateVariant(variant)}
                       aria-label="Деактивирай вариант"
                       className="rounded-lg p-2 text-red-600 hover:bg-red-50"
@@ -519,6 +424,7 @@ export default function AdminProductEditorPage() {
             onSubmit={(event) => void handleSaveVariant(event)}
             className="space-y-5 rounded-xl bg-[#f7f7f5] p-5"
           >
+            <fieldset disabled={operation.busy || variantLoadError || confirmation.modalProps.open} className="min-w-0 space-y-5 border-0 p-0">
             <h3 className="font-bold">
               {editingVariantId ? "Редактиране на вариант" : "Нов вариант"}
             </h3>
@@ -542,6 +448,7 @@ export default function AdminProductEditorPage() {
               <label className="space-y-2 text-sm font-semibold">
                 <span>Slug</span>
                 <input
+                  required={editingVariantId === null}
                   value={variantForm.slug}
                   onChange={(event) =>
                     setVariantForm({
@@ -549,7 +456,7 @@ export default function AdminProductEditorPage() {
                       slug: event.target.value,
                     })
                   }
-                  placeholder="Автоматично при празно поле"
+                  placeholder={editingVariantId === null ? "Например: black-card" : "Запази текущия slug при празно поле"}
                   className="w-full rounded-xl border border-[#ddd] bg-white px-4 py-3"
                 />
               </label>
@@ -559,7 +466,7 @@ export default function AdminProductEditorPage() {
                 value={variantForm.price}
                 onChange={(price) => setVariantForm((current) => ({ ...current, price }))}
                 inputClass="w-full rounded-xl border border-[#ddd] bg-white px-4 py-3"
-                disabled={savingVariant}
+                disabled={operation.busy || variantLoadError}
               />
             </div>
 
@@ -570,7 +477,7 @@ export default function AdminProductEditorPage() {
                     {side === "front" ? "Предна снимка" : "Задна снимка"}
                   </p>
 
-                  {variantForm[side] && (
+                  {isSafeCatalogReference(variantForm[side]) && (
                     <img
                       src={resolveAssetUrl(variantForm[side])}
                       alt={side}
@@ -588,13 +495,21 @@ export default function AdminProductEditorPage() {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      disabled={uploading !== null}
+                      disabled={operation.busy}
                       className="hidden"
-                      onChange={(event) =>
-                        void handleImageUpload(event.target.files?.[0], side)
-                      }
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        void handleImageUpload(file, side);
+                      }}
                     />
                   </label>
+                  {variantForm[side] && (
+                    <button type="button" className="ml-3 text-xs font-semibold text-red-600"
+                      onClick={() => setVariantForm(current => ({ ...current, [side]: "" }))}>
+                      Премахни снимката
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -630,7 +545,7 @@ export default function AdminProductEditorPage() {
             <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
-                disabled={savingVariant || uploading !== null}
+                disabled={operation.busy || variantLoadError}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#111] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {savingVariant ? (
@@ -653,6 +568,7 @@ export default function AdminProductEditorPage() {
                 </button>
               )}
             </div>
+            </fieldset>
           </form>
         </section>
       )}

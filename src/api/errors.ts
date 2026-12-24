@@ -1,6 +1,7 @@
 import { isAxiosError } from "axios";
 import { AccountValidationError } from "../utils/accountValidation";
 import { MoneyValidationError } from "../utils/money";
+import { CatalogValidationError } from "../features/catalog/validation";
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
@@ -13,7 +14,7 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
 
 // Prefer Laravel field validation errors in catalog forms.
 export function getApiValidationErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof MoneyValidationError) return error.message;
+  if (error instanceof MoneyValidationError || error instanceof CatalogValidationError) return error.message;
   if (isAxiosError(error)) {
     const errors: unknown = error.response?.data?.errors;
     if (errors && typeof errors === "object") {
