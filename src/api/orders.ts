@@ -1,4 +1,7 @@
 import api, { authSession } from "./client";
+import { isPositiveInteger } from "../features/commerce/validation";
+import { isConfirmationToken, parseVerifiedOrder, type VerifiedOrder } from "../features/commerce/orderStatus";
+import { isGuestOrderToken } from "../features/commerce/orderReceipt";
 
 export type PaymentMethod =
   | "cash_on_delivery"
@@ -76,36 +79,56 @@ export async function getPaymentMethods(): Promise<PaymentMethods> {
   };
 }
 
+export type OrderAccess =
+  | { ownerId: number; guestToken?: never }
+  | { ownerId: null; guestToken: string };
+
 export async function getOrder(
   id: number,
-  guestToken?: string | null,
-) {
+  access: OrderAccess,
+  signal?: AbortSignal,
+): Promise<VerifiedOrder> {
+  const session = authSession.getSnapshot();
+  const token = authSession.getToken();
+  if (!isPositiveInteger(id) ||
+    session.status === "checking" || session.status === "unavailable" ||
+    session.user?.id !== (access.ownerId ?? undefined) ||
+    (access.ownerId === null
+      ? token !== null || !isGuestOrderToken(access.guestToken)
+      : !isPositiveInteger(access.ownerId) || !token || access.guestToken !== undefined)) {
+    throw new Error("Invalid order access");
+  }
+
   const { data } = await api.get(`/orders/${id}`, {
-    params: guestToken
-      ? { guest_token: guestToken }
-      : undefined,
-    headers: guestToken
-      ? { "X-Guest-Token": guestToken }
-      : undefined,
+    timeout: 15_000,
+    signal,
+    headers: access.ownerId === null
+      ? { Authorization: false, "X-Guest-Token": access.guestToken }
+      : { Authorization: `Bearer ${token}` },
   });
 
-  return data.order;
+  // Discard a response if login/logout occurred while the request was in flight.
+  const current = authSession.getSnapshot();
+  if (authSession.getToken() !== token ||
+    current.status !== session.status ||
+    current.user?.id !== session.user?.id) {
+    throw new Error("Order session changed");
+  }
+  return parseVerifiedOrder(data?.order, id);
 }
 
 export async function confirmOrderByEmail(
   orderId: number,
   token: string,
 ): Promise<{ ok: true }> {
-  const { data } = await api.get("/orders/confirm", {
-    params: {
-      order_id: orderId,
-      token,
-    },
-  });
-
-  if (data?.ok !== true) {
-    throw new Error("Invalid order confirmation response");
+  if (!isPositiveInteger(orderId) || !isConfirmationToken(token)) {
+    throw new Error("Invalid order confirmation link");
   }
-
+  const { data } = await api.get("/orders/confirm", {
+    timeout: 15_000,
+    headers: { Authorization: false },
+    params: { order_id: orderId, token },
+  });
+  if (data?.ok !== true) throw new Error("Invalid order confirmation response");
   return { ok: true };
 }

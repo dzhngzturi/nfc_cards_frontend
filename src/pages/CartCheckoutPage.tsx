@@ -16,7 +16,11 @@ import {
 } from "@/api/orders";
 import { useProducts } from "@/hooks/useProducts";
 import PageLoader from "@/components/PageLoader";
-import { removePurchasedCartItems, getCart, type CartItem } from "@/features/commerce/cart";
+import {
+  removePurchasedCartItems,
+  getCart,
+  type CartItem,
+} from "@/features/commerce/cart";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -28,7 +32,10 @@ import {
   summarizeCartPricing,
 } from "@/features/commerce/cartPricing";
 import { validateCheckoutContact } from "@/features/commerce/checkoutValidation";
-import { sameCartSnapshot, submitPendingOrder } from "@/features/commerce/checkoutSubmission";
+import {
+  sameCartSnapshot,
+  submitPendingOrder,
+} from "@/features/commerce/checkoutSubmission";
 import { useAuth } from "@/context/auth";
 import { getTemporaryUploadError } from "@/features/commerce/temporaryUploads";
 import { getApiValidationErrorMessage } from "@/api/errors";
@@ -56,7 +63,8 @@ function recoveryState(): { pending: PendingOrderState; error: string } {
   } catch {
     return {
       pending: null,
-      error: "Не можем безопасно да прочетем запазената заявка. Свържи се с нас, преди да направиш нова поръчка.",
+      error:
+        "Не можем безопасно да прочетем запазената заявка. Свържи се с нас, преди да направиш нова поръчка.",
     };
   }
 }
@@ -66,8 +74,11 @@ export default function CartCheckoutPage() {
   const { user, loading: authLoading, sessionUnavailable } = useAuth();
   const ownerId = user?.id ?? null;
   const authReady = !authLoading && !sessionUnavailable;
-  const [{ pending, error: recoveryError }, setRecovery] = React.useState(recoveryState);
-  const [confirmedOrderId, setConfirmedOrderId] = React.useState<number | null>(null);
+  const [{ pending, error: recoveryError }, setRecovery] =
+    React.useState(recoveryState);
+  const [confirmedOrderId, setConfirmedOrderId] = React.useState<number | null>(
+    null,
+  );
   const [items] = React.useState<CartItem[]>(() => getCart());
   const { products, loading, error: productsError } = useProducts();
   const loadError = productsError
@@ -82,7 +93,9 @@ export default function CartCheckoutPage() {
   const mountedRef = React.useRef(true);
   React.useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
@@ -135,7 +148,10 @@ export default function CartCheckoutPage() {
   );
 
   const { errors, valid: validCustomer } = validateCheckoutContact({
-    name, email, phone, address,
+    name,
+    email,
+    phone,
+    address,
   });
   const canSubmitOrder =
     authReady &&
@@ -158,17 +174,28 @@ export default function CartCheckoutPage() {
         const status = error.response?.status;
         if (status === 422) {
           const fields: unknown = error.response?.data?.errors;
-          if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
-              !Object.values(fields).some((messages) =>
-                Array.isArray(messages) && messages.some((message: unknown) => typeof message === "string"))) {
+          if (
+            !fields ||
+            typeof fields !== "object" ||
+            Array.isArray(fields) ||
+            !Object.values(fields).some(
+              (messages) =>
+                Array.isArray(messages) &&
+                messages.some(
+                  (message: unknown) => typeof message === "string",
+                ),
+            )
+          ) {
             return undefined;
           }
         }
         return status;
       },
-      validationMessage: (error) => getApiValidationErrorMessage(
-        error, "Провери данните за поръчката и опитай отново.",
-      ),
+      validationMessage: (error) =>
+        getApiValidationErrorMessage(
+          error,
+          "Провери данните за поръчката и опитай отново.",
+        ),
     });
 
     // Finish the storage transaction even if checkout was left, but never
@@ -177,7 +204,9 @@ export default function CartCheckoutPage() {
     if (result.kind === "confirmed") {
       if (result.cleanupPending) {
         setConfirmedOrderId(result.orderId);
-        setSubmitError("Поръчката е приета, но не успяхме да приключим локалното почистване. Можеш да повториш възстановяването със същия ключ.");
+        setSubmitError(
+          "Поръчката е приета, но не успяхме да приключим локалното запазване или почистване. Можеш да повториш възстановяването със същия ключ.",
+        );
       } else {
         navigate(`/order-success/${result.orderId}`, { replace: true });
       }
@@ -188,11 +217,19 @@ export default function CartCheckoutPage() {
 
   async function submitOrder() {
     setAttempted(true);
-    if (submittingRef.current || !canSubmitOrder || !validCustomer || !paymentMethod) return;
+    if (
+      submittingRef.current ||
+      !canSubmitOrder ||
+      !validCustomer ||
+      !paymentMethod
+    )
+      return;
 
     // The form is a snapshot. Never order or delete different cart contents.
     if (!sameCartSnapshot(getCart(), items)) {
-      setSubmitError("Количката е променена. Върни се в нея и отвори поръчката отново.");
+      setSubmitError(
+        "Количката е променена. Върни се в нея и отвори поръчката отново.",
+      );
       return;
     }
     if (items.some((item) => getTemporaryUploadError(item.customization))) {
@@ -205,12 +242,18 @@ export default function CartCheckoutPage() {
     setSubmitError("");
     try {
       const { attempt, fresh } = createPendingOrder(
-        { name, email, phone, address }, paymentMethod, items, ownerId,
+        { name, email, phone, address },
+        paymentMethod,
+        items,
+        ownerId,
       );
       setRecovery({ pending: attempt, error: "" });
       await sendAttempt(attempt, fresh);
     } catch {
-      if (mountedRef.current) setSubmitError("Не успяхме безопасно да запазим заявката. Провери браузъра или се свържи с нас.");
+      if (mountedRef.current)
+        setSubmitError(
+          "Не успяхме безопасно да запазим заявката. Провери браузъра или се свържи с нас.",
+        );
     } finally {
       submittingRef.current = false;
       if (mountedRef.current) {
@@ -221,8 +264,13 @@ export default function CartCheckoutPage() {
   }
 
   async function recoverOrder() {
-    if (submittingRef.current || !authReady ||
-        pending?.kind !== "pending" || pending.ownerId !== ownerId) return;
+    if (
+      submittingRef.current ||
+      !authReady ||
+      pending?.kind !== "pending" ||
+      pending.ownerId !== ownerId
+    )
+      return;
     submittingRef.current = true;
     setSubmitting(true);
     setSubmitError("");
@@ -231,7 +279,10 @@ export default function CartCheckoutPage() {
       // availability here: Laravel checks an existing key before them.
       await sendAttempt(pending, false);
     } catch {
-      if (mountedRef.current) setSubmitError("Не успяхме да възстановим заявката. Запазваме същия ключ.");
+      if (mountedRef.current)
+        setSubmitError(
+          "Не успяхме да възстановим заявката. Запазваме същия ключ.",
+        );
     } finally {
       submittingRef.current = false;
       if (mountedRef.current) {
@@ -244,43 +295,103 @@ export default function CartCheckoutPage() {
   // Recovery must remain available even if the cart is empty, the product
   // catalogue is down or the original payment option is no longer available.
   if (recoveryError || pending?.kind === "pending") {
-    const canRecover = !recoveryError && authReady &&
-      pending?.kind === "pending" && pending.ownerId === ownerId;
+    const canRecover =
+      !recoveryError &&
+      authReady &&
+      pending?.kind === "pending" &&
+      pending.ownerId === ownerId;
     return (
       <main className="min-h-screen bg-[#f7f7f5] px-4 py-10 text-[#111] sm:px-6">
         <Card className="mx-auto max-w-xl rounded-2xl bg-white p-6">
           <h1 className="text-2xl font-bold">Възстановяване на поръчката</h1>
           {recoveryError ? (
-            <p role="alert" className="mt-4 text-sm text-red-700">{recoveryError}</p>
+            <p role="alert" className="mt-4 text-sm text-red-700">
+              {recoveryError}
+            </p>
           ) : !canRecover ? (
             <p role="alert" className="mt-4 text-sm text-red-700">
-              Потвърди първоначалната потребителска сесия или се върни в режима за гости, ако поръчката е направена като гост.
+              Потвърди първоначалната потребителска сесия или се върни в режима
+              за гости, ако поръчката е направена като гост.
             </p>
-          ) : pending?.kind === "pending" && (
-            <>
-              <p className="mt-4 text-sm text-neutral-700">
-                Не е приключила предишна заявка. Повторният опит изпраща точно същите данни със същия ключ. Ако поръчката вече е записана, сървърът връща съществуващата поръчка.
-              </p>
-              <dl className="mt-4 space-y-2 border-y py-4 text-sm">
-                <div><dt className="font-semibold">Име</dt><dd className="break-words">{pending.payload.customer_name}</dd></div>
-                <div><dt className="font-semibold">Имейл</dt><dd className="break-words">{pending.payload.customer_email}</dd></div>
-                <div><dt className="font-semibold">Телефон</dt><dd>{pending.payload.customer_phone}</dd></div>
-                <div><dt className="font-semibold">Адрес</dt><dd className="break-words">{pending.payload.shipping_address}</dd></div>
-                <div><dt className="font-semibold">Артикули</dt><dd>{pending.cart.reduce((sum, item) => sum + item.quantity, 0)} бр.</dd></div>
-                <div><dt className="font-semibold">Плащане</dt><dd>{paymentOptions.find((option) => option.value === pending.payload.payment_method)?.label}</dd></div>
-              </dl>
-              <Button className="mt-4 w-full bg-black text-white" disabled={submitting} onClick={recoverOrder}>
-                {submitting ? "Изпращане…" : "Възстанови поръчката"}
-              </Button>
-            </>
+          ) : (
+            pending?.kind === "pending" && (
+              <>
+                <p className="mt-4 text-sm text-neutral-700">
+                  Не е приключила предишна заявка. Повторният опит изпраща точно
+                  същите данни със същия ключ. Ако поръчката вече е записана,
+                  сървърът връща съществуващата поръчка.
+                </p>
+                <dl className="mt-4 space-y-2 border-y py-4 text-sm">
+                  <div>
+                    <dt className="font-semibold">Име</dt>
+                    <dd className="break-words">
+                      {pending.payload.customer_name}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Имейл</dt>
+                    <dd className="break-words">
+                      {pending.payload.customer_email}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Телефон</dt>
+                    <dd>{pending.payload.customer_phone}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Адрес</dt>
+                    <dd className="break-words">
+                      {pending.payload.shipping_address}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Артикули</dt>
+                    <dd>
+                      {pending.cart.reduce(
+                        (sum, item) => sum + item.quantity,
+                        0,
+                      )}{" "}
+                      бр.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Плащане</dt>
+                    <dd>
+                      {
+                        paymentOptions.find(
+                          (option) =>
+                            option.value === pending.payload.payment_method,
+                        )?.label
+                      }
+                    </dd>
+                  </div>
+                </dl>
+                <Button
+                  className="mt-4 w-full bg-black text-white"
+                  disabled={submitting}
+                  onClick={recoverOrder}
+                >
+                  {submitting ? "Изпращане…" : "Възстанови поръчката"}
+                </Button>
+              </>
+            )
           )}
-          {submitError && <p role="alert" className="mt-4 text-sm text-red-700">{submitError}</p>}
+          {submitError && (
+            <p role="alert" className="mt-4 text-sm text-red-700">
+              {submitError}
+            </p>
+          )}
           {confirmedOrderId !== null && canRecover && (
-            <Link className="mt-4 block text-sm font-semibold underline" to={`/order-success/${confirmedOrderId}`}>
+            <Link
+              className="mt-4 block text-sm font-semibold underline"
+              to={`/order-success/${confirmedOrderId}`}
+            >
               Виж поръчка №{confirmedOrderId}
             </Link>
           )}
-          <Link className="mt-4 block text-sm underline" to="/cart">Към количката</Link>
+          <Link className="mt-4 block text-sm underline" to="/cart">
+            Към количката
+          </Link>
         </Card>
       </main>
     );
@@ -303,13 +414,19 @@ export default function CartCheckoutPage() {
           Една поръчка за всички избрани продукти.
         </p>
         {pending?.kind === "legacy" && (
-          <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
-            Има незавършена заявка от предишна версия. Въведи точно първоначалните данни и не променяй артикулите. Ще използваме същия ключ, без да създаваме нов.
+          <p
+            role="alert"
+            className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900"
+          >
+            Има незавършена заявка от предишна версия. Въведи точно
+            първоначалните данни и не променяй артикулите. Ще използваме същия
+            ключ, без да създаваме нов.
           </p>
         )}
         {sessionUnavailable && (
           <p role="alert" className="mt-4 text-sm text-red-700">
-            Не можем да проверим потребителската сесия. Презареди страницата, преди да поръчаш.
+            Не можем да проверим потребителската сесия. Презареди страницата,
+            преди да поръчаш.
           </p>
         )}
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_340px]">
@@ -450,9 +567,7 @@ export default function CartCheckoutPage() {
                       </span>
                     </div>
                     {issue && !loadError && (
-                      <p className="mt-1 text-xs text-red-600">
-                        {issue}
-                      </p>
+                      <p className="mt-1 text-xs text-red-600">{issue}</p>
                     )}
                   </div>
                 ))}
@@ -460,16 +575,23 @@ export default function CartCheckoutPage() {
               <Separator className="my-4" />
               <div className="flex justify-between font-bold">
                 <span>Общо</span>
-                <span>{allValid && total !== null ? formatEURFromCents(total) : "—"}</span>
+                <span>
+                  {allValid && total !== null ? formatEURFromCents(total) : "—"}
+                </span>
               </div>
               <p className="mt-2 text-xs text-neutral-500">
                 Окончателната цена се потвърждава от сървъра. Доставката се
                 уточнява при потвърждение.
               </p>
               {!loadError && items.length > 0 && pricingError && (
-                <div role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700"
+                >
                   {pricingError}{" "}
-                  <Link to="/cart" className="font-semibold underline">Назад към количката</Link>
+                  <Link to="/cart" className="font-semibold underline">
+                    Назад към количката
+                  </Link>
                 </div>
               )}
               {uploadIssue && (

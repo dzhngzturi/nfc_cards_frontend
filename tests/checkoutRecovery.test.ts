@@ -8,6 +8,7 @@ import {
     PENDING_ORDER_STORAGE_KEY,
 } from "../src/features/commerce/orderIdempotency";
 import { submitPendingOrder, sameCartSnapshot } from "../src/features/commerce/checkoutSubmission";
+import { readGuestOrderReceipt, ORDER_RECEIPT_PREFIX } from "../src/features/commerce/orderReceipt";
 import { MAX_MONEY_CENTS } from "../src/utils/money";
 
 const contact = { name: "Customer Name", email: "customer@example.com", phone: "+359881234567", address: "Test address" };
@@ -149,6 +150,38 @@ describe("checkout submission and recovery", () => {
         expect(readPendingOrder(storage)).toBeNull();
     });
 
+    it("saves the authorized guest receipt before removing purchased items", async () => {
+        const { storage, attempt, fresh, deps } = fixture();
+        deps.removePurchased.mockImplementationOnce(() => {
+            expect(readGuestOrderReceipt(42, storage)).toBe(key);
+        });
+        expect(await submitPendingOrder(attempt, null, fresh, deps, storage)).toEqual({ kind: "confirmed", orderId: 42, cleanupPending: false });
+        expect(readPendingOrder(storage)).toBeNull();
+        expect(readGuestOrderReceipt(42, storage)).toBe(key);
+    });
+
+    it("retains the request and cart if guest receipt storage fails, then recovers with the same key", async () => {
+        const { storage, attempt, fresh, deps } = fixture();
+        const write = storage.setItem;
+        storage.setItem = (name, value) => {
+            if (name.startsWith(ORDER_RECEIPT_PREFIX)) throw new Error("quota");
+            write(name, value);
+        };
+        expect(await submitPendingOrder(attempt, null, fresh, deps, storage)).toEqual({ kind: "confirmed", orderId: 42, cleanupPending: true });
+        expect(deps.removePurchased).not.toHaveBeenCalled();
+        expect(readPendingOrder(storage)).toEqual(attempt);
+        storage.setItem = write;
+        expect(await submitPendingOrder(attempt, null, false, deps, storage)).toEqual({ kind: "confirmed", orderId: 42, cleanupPending: false });
+        expect(deps.send).toHaveBeenNthCalledWith(2, attempt.payload, null);
+        expect(readGuestOrderReceipt(42, storage)).toBe(key);
+    });
+
+    it("does not save a guest receipt for an authenticated order", async () => {
+        const { storage, attempt, fresh, deps } = fixture(7);
+        expect((await submitPendingOrder(attempt, 7, fresh, deps, storage)).kind).toBe("confirmed");
+        expect(readGuestOrderReceipt(42, storage)).toBeNull();
+    });
+
     it("replays the exact original payload after an ambiguous error and a reconstructed page", async () => {
         const { storage, attempt, fresh, deps } = fixture();
         deps.send.mockRejectedValueOnce(new Error("connection lost"));
@@ -233,6 +266,8 @@ describe("checkout submission and recovery", () => {
         { ...response, total_cents: MAX_MONEY_CENTS + 1 },
         { ...response, total_cents: "500" }, { ...response, currency: "USD" },
         { ...response, status: null }, { ...response, payment_status: "" },
+        { ...response, status: "success" }, { ...response, payment_status: "unknown" },
+        { ...response, guest_token: "invalid" },
     ])("preserves the pending request for a malformed success %j", async (malformed) => {
         const { storage, attempt, fresh, deps } = fixture();
         deps.send.mockResolvedValueOnce(malformed);

@@ -3,6 +3,8 @@ import type { CartItem } from "./cart";
 import { clearPendingOrder, readPendingOrder, type PendingOrder } from "./orderIdempotency";
 import { isPositiveInteger, isRecord } from "./validation";
 import { isValidMoneyCents } from "../../utils/money";
+import { isGuestOrderToken, saveGuestOrderReceipt } from "./orderReceipt";
+import { isOrderStatus, isPaymentStatus } from "./orderStatus";
 
 type OrderStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type Dependencies = {
@@ -29,10 +31,9 @@ export function sameCartSnapshot(current: CartItem[], original: CartItem[]): boo
 function confirmedOrderId(response: unknown, ownerId: number | null): number | null {
     if (!isRecord(response) || !isPositiveInteger(response.id) ||
         response.currency !== "EUR" || !isValidMoneyCents(response.total_cents) ||
-        typeof response.status !== "string" || !response.status.trim() ||
-        typeof response.payment_status !== "string" || !response.payment_status.trim()) return null;
+        !isOrderStatus(response.status) || !isPaymentStatus(response.payment_status)) return null;
     // An authenticated request must not be silently treated as a guest.
-    if (ownerId === null ? typeof response.guest_token !== "string" || !response.guest_token.trim()
+    if (ownerId === null ? !isGuestOrderToken(response.guest_token)
         : response.guest_token !== null) return null;
     return response.id;
 }
@@ -110,6 +111,11 @@ async function executeOrder(
     if (orderId === null) return { kind: "uncertain", message: UNCERTAIN_ORDER_MESSAGE };
 
     try {
+        // Preserve the authorized guest status lookup before discarding the
+        // recovery snapshot. If storage fails, keep the same attempt/key.
+        if (current.ownerId === null && isRecord(response)) {
+            saveGuestOrderReceipt(orderId, response.guest_token, storage);
+        }
         // Only remove unmodified purchased lines. Preserve changes made
         // after starting checkout, including products added in another tab.
         deps.removePurchased(current.cart);

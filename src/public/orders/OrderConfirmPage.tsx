@@ -1,95 +1,111 @@
-import React from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-
+import { isAxiosError } from "axios";
 import { confirmOrderByEmail } from "@/api/orders";
-import { getApiErrorMessage } from "@/api/errors";
 import PageLoader from "@/components/PageLoader";
 import OrderStatusCard from "@/components/orders/OrderStatusCard";
+import {
+  parseConfirmationLink,
+  confirmationFailure,
+  type StatusFailure,
+} from "@/features/commerce/orderStatus";
 
-type State = "loading" | "success" | "error";
-
-type OrderConfirmationProps = {
-  orderId: number | null;
-  token: string | null;
-};
+type State =
+  | { kind: "ready" | "loading" | "success" }
+  | { kind: "error"; failure: StatusFailure };
 
 export default function OrderConfirmPage() {
   const [params] = useSearchParams();
-
-  const rawOrderId = params.get("order_id") ?? "";
-  const parsedOrderId = Number(rawOrderId);
-
-  const orderId =
-    /^[1-9]\d*$/.test(rawOrderId) && Number.isSafeInteger(parsedOrderId)
-      ? parsedOrderId
-      : null;
-
-  const token = params.get("token")?.trim() || null;
-
+  const link = parseConfirmationLink(params);
+  if (!link)
+    return (
+      <OrderStatusCard
+        view="error"
+        message="Линкът за потвърждение е непълен или невалиден."
+      />
+    );
   return (
     <OrderConfirmation
-      key={JSON.stringify([orderId, token])}
-      orderId={orderId}
-      token={token}
+      key={JSON.stringify([link.orderId, link.token])}
+      {...link}
     />
   );
 }
 
-function OrderConfirmation({ orderId, token }: OrderConfirmationProps) {
-  const validParams = orderId !== null && token !== null;
+function OrderConfirmation({
+  orderId,
+  token,
+}: {
+  orderId: number;
+  token: string;
+}) {
+  const [state, setState] = useState<State>({ kind: "ready" });
+  const inFlight = useRef(false);
 
-  const [state, setState] = React.useState<State>(
-    validParams ? "loading" : "error",
-  );
-
-  const [error, setError] = React.useState<string | null>(
-    validParams ? null : "Линкът за потвърждение е непълен или невалиден.",
-  );
-
-  const requestRef = React.useRef<ReturnType<
-    typeof confirmOrderByEmail
-  > | null>(null);
-
-  React.useEffect(() => {
-    if (orderId === null || !token) return;
-
-    let alive = true;
-
-    const request =
-      requestRef.current ??
-      (requestRef.current = confirmOrderByEmail(orderId, token));
-
-    request
-      .then(() => {
-        if (!alive) return;
-
-        setState("success");
-      })
-      .catch((error: unknown) => {
-        if (!alive) return;
-
-        setError(
-          getApiErrorMessage(
-            error,
-            "Линкът е невалиден, изтекъл или вече използван.",
-          ),
-        );
-
-        setState("error");
+  // The token is one-time. Rendering, refreshing and prefetching this page
+  // must not use it. Only a deliberate user action sends the confirmation.
+  async function confirm() {
+    if (
+      inFlight.current ||
+      state.kind === "success" ||
+      (state.kind === "error" && !state.failure.retry)
+    )
+      return;
+    inFlight.current = true;
+    setState({ kind: "loading" });
+    try {
+      await confirmOrderByEmail(orderId, token);
+      setState({ kind: "success" });
+    } catch (error) {
+      setState({
+        kind: "error",
+        failure: confirmationFailure(
+          isAxiosError(error) ? error.response?.status : undefined,
+        ),
       });
-
-    return () => {
-      alive = false;
-    };
-  }, [orderId, token]);
-
-  if (state === "loading") {
-    return <PageLoader />;
+    } finally {
+      inFlight.current = false;
+    }
   }
 
-  if (state === "error") {
-    return <OrderStatusCard status="error" error={error} />;
-  }
-
-  return <OrderStatusCard status="confirmed" orderId={orderId} />;
+  const statusLink = `/order-success/${orderId}`;
+  if (state.kind === "loading") return <PageLoader />;
+  if (state.kind === "success")
+    return (
+      <OrderStatusCard
+        view="emailConfirmed"
+        orderId={orderId}
+        statusLink={statusLink}
+      />
+    );
+  if (state.kind === "error")
+    return (
+      <OrderStatusCard
+        view="error"
+        message={state.failure.message}
+        statusLink={statusLink}
+        action={
+          state.failure.retry
+            ? {
+                label: "Опитай отново",
+                onClick: () => {
+                  void confirm();
+                },
+              }
+            : undefined
+        }
+      />
+    );
+  return (
+    <OrderStatusCard
+      view="confirm"
+      orderId={orderId}
+      action={{
+        label: "Потвърди имейла",
+        onClick: () => {
+          void confirm();
+        },
+      }}
+    />
+  );
 }
