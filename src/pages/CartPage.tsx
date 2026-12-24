@@ -22,10 +22,18 @@ import {
   hasTemporaryUploadIssue,
 } from "@/features/commerce/temporaryUploads";
 import { MAX_QUANTITY } from "@/features/commerce/validation";
+import { readPendingOrder } from "@/features/commerce/orderIdempotency";
 import { replaceCartLogo } from "@/features/commerce/replaceCartLogo";
 
 export default function CartPage() {
   const navigate = useNavigate();
+  const [hasPendingOrder] = React.useState(() => {
+    try {
+      return readPendingOrder() !== null;
+    } catch {
+      return true;
+    }
+  });
 
   const [items, setItems] = React.useState<CartItem[]>(() => getCart());
 
@@ -107,7 +115,7 @@ export default function CartPage() {
       );
     }
   }
-  if (items.length > 0 && loading) {
+  if (items.length > 0 && loading && !hasPendingOrder) {
     return <PageLoader />;
   }
   return (
@@ -127,6 +135,12 @@ export default function CartPage() {
           Всеки артикул запазва собствената си персонализация.
         </p>
 
+        {hasPendingOrder && (
+          <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            Има незавършена заявка за поръчка.
+            <Link to="/checkout" className="ml-1 font-semibold underline">Възстанови поръчката</Link>
+          </div>
+        )}
         {error && (
           <p
             role="alert"

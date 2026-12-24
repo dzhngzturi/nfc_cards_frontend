@@ -32,15 +32,20 @@ function storage(): Storage | null {
   }
 }
 
-function readCart(): CartItem[] {
+function readCart(strict = false): CartItem[] {
   try {
-    const raw = storage()?.getItem(CART_STORAGE_KEY);
+    const target = storage();
+    if (strict && !target) throw new Error("Количката не е достъпна.");
+    const raw = target?.getItem(CART_STORAGE_KEY);
 
     if (!raw) return [];
 
     const parsed: unknown = JSON.parse(raw);
 
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      if (strict) throw new Error("Невалидни данни в количката.");
+      return [];
+    }
 
     const seen = new Set<string>();
 
@@ -50,6 +55,7 @@ function readCart(): CartItem[] {
           !isCartItem(item) ||
           seen.has(item.cart_item_id)
         ) {
+          if (strict) throw new Error("Невалидни данни в количката.");
           return false;
         }
 
@@ -57,7 +63,8 @@ function readCart(): CartItem[] {
 
         return true;
       });
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return [];
   }
 }
@@ -188,6 +195,15 @@ export function removeFromCart(
       (item) => item.cart_item_id !== cartItemId,
     ),
   );
+}
+
+export function removePurchasedCartItems(purchased: CartItem[]): void {
+  const keys = new Map(purchased.map((item) => [item.cart_item_id, JSON.stringify(item)]));
+  const items = readCart(true);
+  const remaining = items.filter((item) =>
+    keys.get(item.cart_item_id) !== JSON.stringify(item),
+  );
+  if (remaining.length !== items.length) writeCart(remaining);
 }
 
 export function clearCart(): void {

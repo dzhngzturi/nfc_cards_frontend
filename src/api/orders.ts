@@ -1,4 +1,4 @@
-import api from "./client";
+import api, { authSession } from "./client";
 
 export type PaymentMethod =
   | "cash_on_delivery"
@@ -35,16 +35,27 @@ export type CreatedOrder = {
 
 export async function createOrder(
   payload: CreateOrderPayload,
+  ownerId: number | null,
 ): Promise<CreatedOrder> {
+  const session = authSession.getSnapshot();
+  const token = authSession.getToken();
+  if (session.status === "checking" || session.status === "unavailable" ||
+    session.user?.id !== (ownerId ?? undefined) ||
+    (ownerId === null ? token !== null : !token)) {
+    throw new Error("Потребителската сесия е променена. Възстанови първоначалната сесия.");
+  }
   const { idempotency_key, ...body } = payload;
 
   const { data } = await api.post("/orders", body, {
+    timeout: 30_000,
     headers: {
       "Idempotency-Key": idempotency_key,
+      // Pin the verified session at dispatch, including explicit guest mode.
+      Authorization: token ? `Bearer ${token}` : false,
     },
   });
 
-  return data.order as CreatedOrder;
+  return data?.order as CreatedOrder;
 }
 
 export async function getPaymentMethods(): Promise<PaymentMethods> {

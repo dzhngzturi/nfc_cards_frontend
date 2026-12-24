@@ -1,8 +1,10 @@
 import React from "react";
 import { isAxiosError } from "axios";
 import {
-  getOrCreateOrderKey,
-  clearPendingOrderKey,
+  createPendingOrder,
+  readPendingOrder,
+  type PendingOrder,
+  type PendingOrderState,
 } from "@/features/commerce/orderIdempotency";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, ShieldCheck, Truck, Landmark } from "lucide-react";
@@ -11,11 +13,10 @@ import {
   getPaymentMethods,
   type PaymentMethod,
   type PaymentMethods,
-  type CreateOrderPayload,
 } from "@/api/orders";
 import { useProducts } from "@/hooks/useProducts";
 import PageLoader from "@/components/PageLoader";
-import { clearCart, getCart, type CartItem } from "@/features/commerce/cart";
+import { removePurchasedCartItems, getCart, type CartItem } from "@/features/commerce/cart";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -26,7 +27,9 @@ import {
   resolveCartRows,
   summarizeCartPricing,
 } from "@/features/commerce/cartPricing";
-import { toOrderItemsPayload } from "@/features/commerce/orderPayload";
+import { validateCheckoutContact } from "@/features/commerce/checkoutValidation";
+import { sameCartSnapshot, submitPendingOrder } from "@/features/commerce/checkoutSubmission";
+import { useAuth } from "@/context/auth";
 import { getTemporaryUploadError } from "@/features/commerce/temporaryUploads";
 import { getApiValidationErrorMessage } from "@/api/errors";
 
@@ -47,13 +50,24 @@ const paymentOptions: {
   },
 ];
 
-const normalizePhone = (value: string) => {
-  const raw = value.trim().replace(/\s+/g, "");
-  return (raw.startsWith("+") ? "+" : "") + raw.replace(/\D/g, "");
-};
+function recoveryState(): { pending: PendingOrderState; error: string } {
+  try {
+    return { pending: readPendingOrder(), error: "" };
+  } catch {
+    return {
+      pending: null,
+      error: "Не можем безопасно да прочетем запазената заявка. Свържи се с нас, преди да направиш нова поръчка.",
+    };
+  }
+}
 
 export default function CartCheckoutPage() {
   const navigate = useNavigate();
+  const { user, loading: authLoading, sessionUnavailable } = useAuth();
+  const ownerId = user?.id ?? null;
+  const authReady = !authLoading && !sessionUnavailable;
+  const [{ pending, error: recoveryError }, setRecovery] = React.useState(recoveryState);
+  const [confirmedOrderId, setConfirmedOrderId] = React.useState<number | null>(null);
   const [items] = React.useState<CartItem[]>(() => getCart());
   const { products, loading, error: productsError } = useProducts();
   const loadError = productsError
@@ -65,6 +79,11 @@ export default function CartCheckoutPage() {
   const [address, setAddress] = React.useState("");
   const [attempted, setAttempted] = React.useState(false);
   const submittingRef = React.useRef(false);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState("");
   const [paymentMethods, setPaymentMethods] =
@@ -115,20 +134,13 @@ export default function CartCheckoutPage() {
     Boolean(getTemporaryUploadError(item.customization)),
   );
 
-  const errors = {
-    name: name.trim().length < 2 ? "Въведи име (минимум 2 символа)." : "",
-    email: !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-      ? "Въведи валиден имейл."
-      : "",
-    phone: !/^\+?\d{8,15}$/.test(normalizePhone(phone))
-      ? "Въведи валиден телефон (8–15 цифри)."
-      : "",
-    address:
-      address.trim().length < 6 ? "Въведи адрес (минимум 6 символа)." : "",
-  };
-  const validCustomer = Object.values(errors).every((e) => !e);
-
+  const { errors, valid: validCustomer } = validateCheckoutContact({
+    name, email, phone, address,
+  });
   const canSubmitOrder =
+    authReady &&
+    !recoveryError &&
+    pending?.kind !== "pending" &&
     allValid &&
     !uploadIssue &&
     !submitting &&
@@ -137,91 +149,141 @@ export default function CartCheckoutPage() {
     paymentMethod !== null &&
     paymentMethods?.[paymentMethod] === true;
 
+  async function sendAttempt(attempt: PendingOrder, fresh: boolean) {
+    const result = await submitPendingOrder(attempt, ownerId, fresh, {
+      send: createOrder,
+      removePurchased: removePurchasedCartItems,
+      statusOf: (error) => {
+        if (!isAxiosError(error)) return undefined;
+        const status = error.response?.status;
+        if (status === 422) {
+          const fields: unknown = error.response?.data?.errors;
+          if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
+              !Object.values(fields).some((messages) =>
+                Array.isArray(messages) && messages.some((message: unknown) => typeof message === "string"))) {
+            return undefined;
+          }
+        }
+        return status;
+      },
+      validationMessage: (error) => getApiValidationErrorMessage(
+        error, "Провери данните за поръчката и опитай отново.",
+      ),
+    });
+
+    // Finish the storage transaction even if checkout was left, but never
+    // redirect the visitor away from the page they subsequently opened.
+    if (!mountedRef.current) return;
+    if (result.kind === "confirmed") {
+      if (result.cleanupPending) {
+        setConfirmedOrderId(result.orderId);
+        setSubmitError("Поръчката е приета, но не успяхме да приключим локалното почистване. Можеш да повториш възстановяването със същия ключ.");
+      } else {
+        navigate(`/order-success/${result.orderId}`, { replace: true });
+      }
+      return;
+    }
+    setSubmitError(result.message);
+  }
+
   async function submitOrder() {
     setAttempted(true);
-    if (submittingRef.current) return;
+    if (submittingRef.current || !canSubmitOrder || !validCustomer || !paymentMethod) return;
+
+    // The form is a snapshot. Never order or delete different cart contents.
+    if (!sameCartSnapshot(getCart(), items)) {
+      setSubmitError("Количката е променена. Върни се в нея и отвори поръчката отново.");
+      return;
+    }
     if (items.some((item) => getTemporaryUploadError(item.customization))) {
       setSubmitError("Върни се в количката и качи невалидните лога отново.");
       return;
     }
-    if (
-      submittingRef.current ||
-      !canSubmitOrder ||
-      !validCustomer ||
-      !paymentMethod
-    )
-      return;
-    // Validate the actual snapshot before creating an idempotency key.
-    let orderItems: CreateOrderPayload["items"];
-    try {
-      orderItems = toOrderItemsPayload(items);
-    } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : "Невалидни артикули.");
-      return;
-    }
+
     submittingRef.current = true;
-    setSubmitError("");
     setSubmitting(true);
+    setSubmitError("");
     try {
-      const payload: CreateOrderPayload = {
-        idempotency_key: getOrCreateOrderKey(),
-        currency: "EUR",
-        payment_method: paymentMethod,
-        customer_name: name.trim(),
-        customer_email: email.trim(),
-        customer_phone: normalizePhone(phone),
-        shipping_address: address.trim(),
-        items: orderItems,
-      };
-      const order = await createOrder(payload);
-      const orderId = order?.id;
-      if (
-        typeof orderId !== "number" ||
-        !Number.isSafeInteger(orderId) ||
-        orderId <= 0
-      ) {
-        setSubmitError(
-          "Поръчката може да е създадена, но не получихме номер. Свържи се с нас, преди да опиташ повторно.",
-        );
-        return;
-      }
-      try {
-        clearCart();
-        clearPendingOrderKey(payload.idempotency_key);
-      } catch (err) {
-        console.error("Cart cleanup failed", err);
-      }
-      navigate(`/order-success/${orderId}`, { replace: true });
-    } catch (error: unknown) {
-      console.error(error);
-
-      if (isAxiosError(error) && error.response?.status === 409) {
-        setSubmitError(
-          "Има конфликт с предишна заявка. Възстанови първоначалните данни или се свържи с нас, преди да направиш нова поръчка.",
-        );
-        return;
-      }
-
-      if (
-        isAxiosError(error) &&
-        (!error.response || error.response.status >= 500)
-      ) {
-        setSubmitError(
-          "Не получихме потвърждение от сървъра. Поръчката може да е записана. Опитай отново със същите данни.",
-        );
-        return;
-      }
-
-      setSubmitError(
-        getApiValidationErrorMessage(
-          error,
-          "Не успяхме да изпратим поръчката. Опитай отново.",
-        ),
+      const { attempt, fresh } = createPendingOrder(
+        { name, email, phone, address }, paymentMethod, items, ownerId,
       );
+      setRecovery({ pending: attempt, error: "" });
+      await sendAttempt(attempt, fresh);
+    } catch {
+      if (mountedRef.current) setSubmitError("Не успяхме безопасно да запазим заявката. Провери браузъра или се свържи с нас.");
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
+      if (mountedRef.current) {
+        setRecovery(recoveryState());
+        setSubmitting(false);
+      }
     }
+  }
+
+  async function recoverOrder() {
+    if (submittingRef.current || !authReady ||
+        pending?.kind !== "pending" || pending.ownerId !== ownerId) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      // Do not revalidate expired uploads, current prices or payment
+      // availability here: Laravel checks an existing key before them.
+      await sendAttempt(pending, false);
+    } catch {
+      if (mountedRef.current) setSubmitError("Не успяхме да възстановим заявката. Запазваме същия ключ.");
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) {
+        setRecovery(recoveryState());
+        setSubmitting(false);
+      }
+    }
+  }
+
+  // Recovery must remain available even if the cart is empty, the product
+  // catalogue is down or the original payment option is no longer available.
+  if (recoveryError || pending?.kind === "pending") {
+    const canRecover = !recoveryError && authReady &&
+      pending?.kind === "pending" && pending.ownerId === ownerId;
+    return (
+      <main className="min-h-screen bg-[#f7f7f5] px-4 py-10 text-[#111] sm:px-6">
+        <Card className="mx-auto max-w-xl rounded-2xl bg-white p-6">
+          <h1 className="text-2xl font-bold">Възстановяване на поръчката</h1>
+          {recoveryError ? (
+            <p role="alert" className="mt-4 text-sm text-red-700">{recoveryError}</p>
+          ) : !canRecover ? (
+            <p role="alert" className="mt-4 text-sm text-red-700">
+              Потвърди първоначалната потребителска сесия или се върни в режима за гости, ако поръчката е направена като гост.
+            </p>
+          ) : pending?.kind === "pending" && (
+            <>
+              <p className="mt-4 text-sm text-neutral-700">
+                Не е приключила предишна заявка. Повторният опит изпраща точно същите данни със същия ключ. Ако поръчката вече е записана, сървърът връща съществуващата поръчка.
+              </p>
+              <dl className="mt-4 space-y-2 border-y py-4 text-sm">
+                <div><dt className="font-semibold">Име</dt><dd className="break-words">{pending.payload.customer_name}</dd></div>
+                <div><dt className="font-semibold">Имейл</dt><dd className="break-words">{pending.payload.customer_email}</dd></div>
+                <div><dt className="font-semibold">Телефон</dt><dd>{pending.payload.customer_phone}</dd></div>
+                <div><dt className="font-semibold">Адрес</dt><dd className="break-words">{pending.payload.shipping_address}</dd></div>
+                <div><dt className="font-semibold">Артикули</dt><dd>{pending.cart.reduce((sum, item) => sum + item.quantity, 0)} бр.</dd></div>
+                <div><dt className="font-semibold">Плащане</dt><dd>{paymentOptions.find((option) => option.value === pending.payload.payment_method)?.label}</dd></div>
+              </dl>
+              <Button className="mt-4 w-full bg-black text-white" disabled={submitting} onClick={recoverOrder}>
+                {submitting ? "Изпращане…" : "Възстанови поръчката"}
+              </Button>
+            </>
+          )}
+          {submitError && <p role="alert" className="mt-4 text-sm text-red-700">{submitError}</p>}
+          {confirmedOrderId !== null && canRecover && (
+            <Link className="mt-4 block text-sm font-semibold underline" to={`/order-success/${confirmedOrderId}`}>
+              Виж поръчка №{confirmedOrderId}
+            </Link>
+          )}
+          <Link className="mt-4 block text-sm underline" to="/cart">Към количката</Link>
+        </Card>
+      </main>
+    );
   }
 
   if (loading || paymentLoading) {
@@ -240,6 +302,16 @@ export default function CartCheckoutPage() {
         <p className="mt-2 text-neutral-600">
           Една поръчка за всички избрани продукти.
         </p>
+        {pending?.kind === "legacy" && (
+          <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+            Има незавършена заявка от предишна версия. Въведи точно първоначалните данни и не променяй артикулите. Ще използваме същия ключ, без да създаваме нов.
+          </p>
+        )}
+        {sessionUnavailable && (
+          <p role="alert" className="mt-4 text-sm text-red-700">
+            Не можем да проверим потребителската сесия. Презареди страницата, преди да поръчаш.
+          </p>
+        )}
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_340px]">
           <Card className="rounded-2xl border-neutral-200 bg-white p-6">
             <h2 className="text-xl font-bold">Данни за контакт</h2>
