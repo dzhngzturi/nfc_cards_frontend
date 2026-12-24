@@ -1,6 +1,7 @@
 import { getAdminPermissionLabel } from "../context/auth";
-import { useInitialLoad } from "../hooks/useInitialLoad";
-import { useCallback, useState, type FormEvent } from "react";
+import { useRemoteResource } from "../hooks/useRemoteResource";
+import { useExclusiveOperation } from "../hooks/useExclusiveOperation";
+import { useState, type FormEvent } from "react";
 import { getApiErrorMessage, getAccountFormErrorMessage } from "../api/errors";
 import NewAccountPasswordField from "../components/admin/NewAccountPasswordField";
 import {
@@ -20,10 +21,13 @@ const field =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm";
 
 export default function AdminStaffPage() {
-  const [staff, setStaff] = useState<Staff[]>([]);
-  const [available, setAvailable] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const collection = useRemoteResource(getAdminStaff, "Неуспешно зареждане на служителите.");
+  const { data, error: readError, refresh } = collection;
+  const staff = data?.staff ?? [];
+  const available = data?.available_permissions ?? [];
+  const loading = collection.status === "loading";
+  const operation = useExclusiveOperation();
+  const busy = operation.busy;
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<"create" | "edit" | "permissions" | null>(
@@ -38,32 +42,11 @@ export default function AdminStaffPage() {
     staff: Staff;
     action: "status" | "delete";
   } | null>(null);
-  const request = useCallback((signal?: AbortSignal) => {
-    return getAdminStaff()
-      .then((data) => {
-        if (signal?.aborted) return;
-        setStaff(data.staff);
-        setAvailable(data.available_permissions);
-      })
-      .catch((err: unknown) => {
-        if (signal?.aborted) return;
-        setError(getApiErrorMessage(err, "Операцията не беше изпълнена. Проверете връзката и опитайте отново."));
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
-
-  useInitialLoad(request);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    return request();
-  }, [request]);
   function open(
     next: "create" | "edit" | "permissions",
     item: Staff | null = null,
   ) {
+    if (!data || operation.isRunning() || confirm) return;
     setError("");
     setTarget(item);
     setName(item?.name ?? "");
@@ -74,8 +57,7 @@ export default function AdminStaffPage() {
   }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || !mode) return;
-    setBusy(true);
+    if (!data || !mode || (mode !== "create" && (!target || !data.staff.some(row => row.id === target.id))) || !operation.begin()) return;
     setError("");
     try {
       if (mode === "create")
@@ -84,41 +66,36 @@ export default function AdminStaffPage() {
         await updateAdminStaff(target.id, { name, email });
       else if (target && mode === "permissions")
         await updateAdminStaffPermissions(target.id, permissions);
+      if (!operation.isMounted()) return;
       setMode(null);
       setPassword("");
-      await load();
     } catch (e) {
       const fallback = "Операцията не беше изпълнена. Проверете връзката и опитайте отново.";
-      setError(mode === "permissions"
+      if (operation.isMounted()) setError(mode === "permissions"
         ? getApiErrorMessage(e, fallback)
         : getAccountFormErrorMessage(e, fallback));
     } finally {
-      setBusy(false);
+      if (operation.isMounted()) refresh();
+      operation.finish();
     }
   }
   async function perform() {
-    if (!confirm) return;
-    setBusy(true);
+    if (!confirm || !data?.staff.some(row => row.id === confirm.staff.id &&
+      row.is_active === confirm.staff.is_active) ||
+      (confirm.action === "delete" && confirm.staff.is_active) || !operation.begin()) return;
     setError("");
     try {
       if (confirm.action === "delete") await deleteAdminStaff(confirm.staff.id);
-      else
-        await updateAdminStaffStatus(
-          confirm.staff.id,
-          !confirm.staff.is_active,
-        );
-      setConfirm(null);
-      await load();
+      else await updateAdminStaffStatus(confirm.staff.id, !confirm.staff.is_active);
     } catch (e) {
-      setError(
-        getApiErrorMessage(
-          e,
-          "Операцията не беше изпълнена. Проверете връзката и опитайте отново.",
-        ),
-      );
-      setConfirm(null);
+      if (operation.isMounted()) setError(getApiErrorMessage(e,
+        "Операцията не беше изпълнена. Проверете връзката и опитайте отново."));
     } finally {
-      setBusy(false);
+      if (operation.isMounted()) {
+        setConfirm(null);
+        refresh();
+      }
+      operation.finish();
     }
   }
   const filtered = staff.filter((s) =>
@@ -134,7 +111,7 @@ export default function AdminStaffPage() {
           </p>
         </div>
         <Button
-          disabled={busy || loading || !!mode}
+          disabled={busy || !data || !!mode || !!confirm}
           onClick={() => open("create")}
         >
           Нов служител
@@ -144,30 +121,30 @@ export default function AdminStaffPage() {
         items={[
           {
             label: "Общо служители",
-            value: loading ? undefined : staff.length,
+            value: !data ? undefined : staff.length,
           },
           {
             label: "Активни",
-            value: loading
+            value: !data
               ? undefined
               : staff.filter((s) => s.is_active).length,
             tone: "success",
           },
           {
             label: "Блокирани",
-            value: loading
+            value: !data
               ? undefined
               : staff.filter((s) => !s.is_active).length,
             tone: "danger",
           },
         ]}
       />
-      {error && (
+      {(readError || error) && (
         <p
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
         >
-          {error}
+          {readError || error}
         </p>
       )}
       {mode && (
@@ -243,7 +220,7 @@ export default function AdminStaffPage() {
             </fieldset>
           )}
           <div className="flex gap-2">
-            <Button disabled={busy} type="submit">
+            <Button disabled={busy || !data || (mode !== "create" && (!target || !data.staff.some(row => row.id === target.id)))} type="submit">
               Запази
             </Button>
             <Button
@@ -270,11 +247,8 @@ export default function AdminStaffPage() {
         />
         <Button
           variant="outline"
-          disabled={loading || busy}
-          onClick={() => {
-            setError("");
-            void load();
-          }}
+          disabled={loading || busy || !!confirm}
+          onClick={refresh}
         >
           Обнови
         </Button>
@@ -304,7 +278,7 @@ export default function AdminStaffPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy || !!mode}
+                      disabled={busy || !!mode || !!confirm}
                       onClick={() => open("edit", s)}
                     >
                       Редактирай
@@ -312,7 +286,7 @@ export default function AdminStaffPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy || !!mode}
+                      disabled={busy || !!mode || !!confirm}
                       onClick={() => open("permissions", s)}
                     >
                       Права
@@ -320,7 +294,7 @@ export default function AdminStaffPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy || !!mode}
+                      disabled={busy || !!mode || !!confirm}
                       onClick={() => setConfirm({ staff: s, action: "status" })}
                     >
                       {s.is_active ? "Блокирай" : "Активирай"}
@@ -329,7 +303,7 @@ export default function AdminStaffPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy || !!mode}
+                        disabled={busy || !!mode || !!confirm}
                         onClick={() =>
                           setConfirm({ staff: s, action: "delete" })
                         }
@@ -345,7 +319,7 @@ export default function AdminStaffPage() {
         </table>
         {loading ? (
           <p className="p-8 text-center">Зареждане...</p>
-        ) : (
+        ) : readError ? null : (
           filtered.length === 0 && (
             <p className="p-8 text-center text-zinc-500">
               Няма намерени служители.
@@ -361,7 +335,7 @@ export default function AdminStaffPage() {
           confirm?.action === "delete" || confirm?.staff.is_active === true
         }
         loading={busy}
-        onClose={() => setConfirm(null)}
+        onClose={() => { if (!operation.isRunning()) setConfirm(null); }}
         onConfirm={() => void perform()}
       />
     </section>

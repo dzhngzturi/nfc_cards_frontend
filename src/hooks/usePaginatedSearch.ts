@@ -9,6 +9,10 @@ export function usePaginatedSearch(delay = 350) {
     setState(current => changePage(current, next));
   }, []);
 
+  const commitNow = useCallback(() => {
+    setState(current => commitSearch(current, search));
+  }, [search]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setState(current => commitSearch(current, search));
@@ -16,5 +20,5 @@ export function usePaginatedSearch(delay = 350) {
     return () => window.clearTimeout(timer);
   }, [search, delay]);
 
-  return { search, setSearch, query: state.query, page: state.page, setPage };
+  return { search, setSearch, query: state.query, page: state.page, setPage, commitNow };
 }

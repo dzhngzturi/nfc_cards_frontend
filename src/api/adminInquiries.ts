@@ -1,5 +1,6 @@
 // src/api/adminInquiries.ts
 import api from "./client";
+import { parseAdminInquiryPage } from "../features/collections/adminRows";
 
 export type InquiryStatus = "new" | "contacted" | "closed";
 
@@ -22,7 +23,7 @@ export type AdminInquiry = {
 
   status: InquiryStatus;
   created_at: string;
-  updated_at?: string;
+  updated_at?: string | null;
 };
 
 export type AdminInquiriesResponse = {
@@ -43,6 +44,13 @@ export type AdminInquiriesResponse = {
   inquiries: AdminInquiry[];
 };
 
+export type InquiryPage = {
+  current_page: number;
+  last_page: number;
+  total: number;
+  data: AdminInquiry[];
+};
+
 export type AdminInquiryResponse = {
   ok: boolean;
   inquiry: AdminInquiry;
@@ -55,9 +63,15 @@ export async function fetchAdminInquiries(params: {
   page?: number;
   sort?: "created_at" | "status" | "full_name" | "email";
   dir?: "asc" | "desc";
-}): Promise<AdminInquiriesResponse> {
-  const { data } = await api.get("/admin/inquiries", { params });
+}, signal?: AbortSignal): Promise<AdminInquiriesResponse> {
+  const { data } = await api.get("/admin/inquiries", { params, signal });
   return data;
+}
+
+export async function getAdminInquiryPage(
+  params: Parameters<typeof fetchAdminInquiries>[0], signal?: AbortSignal,
+): Promise<InquiryPage> {
+  return parseAdminInquiryPage(await fetchAdminInquiries(params, signal));
 }
 
 export async function fetchAdminInquiry(id: number): Promise<AdminInquiryResponse> {

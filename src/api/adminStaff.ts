@@ -1,4 +1,5 @@
 import api from "./client";
+import { parseAdminStaff } from "../features/collections/adminRows";
 import { validateAccountDetails, validateNewAccount } from "../utils/accountValidation";
 
 export type Staff = {
@@ -12,11 +13,11 @@ export type Staff = {
 const BASE_PATH = "/admin/staff";
 type StaffDetails = { name: string; email: string };
 type CreateStaffInput = StaffDetails & { password: string; permissions: string[] };
-type StaffList = { staff: Staff[]; available_permissions: string[] };
+export type StaffList = { staff: Staff[]; available_permissions: string[] };
 
-export async function getAdminStaff(): Promise<StaffList> {
-  const { data } = await api.get<StaffList>(BASE_PATH);
-  return data;
+export async function getAdminStaff(signal?: AbortSignal): Promise<StaffList> {
+  const { data } = await api.get<unknown>(BASE_PATH, { signal });
+  return parseAdminStaff(data);
 }
 export async function createAdminStaff(input: CreateStaffInput): Promise<void> {
   await api.post(BASE_PATH, { ...validateNewAccount(input), permissions: input.permissions });

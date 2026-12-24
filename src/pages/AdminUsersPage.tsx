@@ -1,7 +1,8 @@
-import { useInitialLoad } from "../hooks/useInitialLoad";
+import { useRemoteResource } from "../hooks/useRemoteResource";
+import { useExclusiveOperation } from "../hooks/useExclusiveOperation";
 import AdminTableState from "../components/admin/AdminTableState";
 // src/pages/AdminUsersPage.tsx
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   getAdminUsers,
   createAdminUser,
@@ -25,9 +26,14 @@ const labelClass = "mb-1.5 block text-xs font-medium text-zinc-600";
 const secondaryButton =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-sm font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50";
 
+const emptyUsers: AdminUser[] = [];
+
 const AdminUsersPage: React.FC = () => {
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const collection = useRemoteResource(getAdminUsers, "Грешка при зареждане на потребителите.");
+  const { data, error: readError, refresh } = collection;
+  const users = data ?? emptyUsers;
+  const loading = collection.status === "loading";
+  const operation = useExclusiveOperation();
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [creating, setCreating] = useState(false);
@@ -40,35 +46,11 @@ const AdminUsersPage: React.FC = () => {
   const [newRole, setNewRole] = useState<Role>("user");
   const [search, setSearch] = useState("");
 
-  const request = useCallback((signal?: AbortSignal) => {
-    return getAdminUsers()
-      .then((data) => {
-        if (signal?.aborted) return;
-        setUsers(data);
-      })
-      .catch((err: unknown) => {
-        if (signal?.aborted) return;
-        setError(getApiErrorMessage(err, "Грешка при зареждане на потребителите."));
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
-
-  useInitialLoad(request);
-
-  const loadUsers = useCallback(() => {
-    setLoading(true);
-    setError("");
-    return request();
-  }, [request]);
-
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (creating) return;
+    if (!data || !operation.begin()) return;
     setError("");
     setSuccess("");
-
     setCreating(true);
     try {
       await createAdminUser({
@@ -77,70 +59,64 @@ const AdminUsersPage: React.FC = () => {
         password: newPassword,
         role: newRole,
       });
+      if (!operation.isMounted()) return;
       setNewName("");
       setNewEmail("");
       setNewPassword("");
       setNewRole("user");
-      await loadUsers();
       setSuccess("Потребителят е създаден успешно.");
     } catch (err) {
-      setError(getAccountFormErrorMessage(
-        err,
-        "Грешка при създаване на потребителя. Проверете въведените данни.",
+      if (operation.isMounted()) setError(getAccountFormErrorMessage(
+        err, "Грешка при създаване на потребителя. Проверете въведените данни.",
       ));
     } finally {
-      setCreating(false);
+      if (operation.isMounted()) {
+        setCreating(false);
+        refresh();
+      }
+      operation.finish();
     }
   };
 
   const handleDelete = async (user: AdminUser) => {
-    if (deletingId !== null) return;
+    if (!data?.some(row => row.id === user.id && row.role === "user") || !operation.begin()) return;
     setError("");
     setSuccess("");
     setDeletingId(user.id);
     try {
       await deleteAdminUser(user.id);
-      setUsers((current) => current.filter((item) => item.id !== user.id));
-      setSuccess("Потребителят е изтрит успешно.");
+      if (operation.isMounted()) setSuccess("Потребителят е изтрит успешно.");
     } catch (err) {
-      setError(getApiErrorMessage(err, "Грешка при изтриване на потребителя."));
+      if (operation.isMounted()) setError(getApiErrorMessage(err, "Грешка при изтриване на потребителя."));
     } finally {
-      setDeletingId(null);
+      if (operation.isMounted()) {
+        setDeletingId(null);
+        refresh();
+      }
+      operation.finish();
     }
   };
 
   const handleStatusChange = async (user: AdminUser) => {
-    if (updatingStatusId !== null || deletingId !== null) return;
-
+    if (!data?.some(row => row.id === user.id && row.role === "user" &&
+      row.is_active === user.is_active) || !operation.begin()) return;
     const nextStatus = !user.is_active;
-
     setError("");
     setSuccess("");
     setUpdatingStatusId(user.id);
-
     try {
       await updateAdminUserStatus(user.id, nextStatus);
-
-      setUsers((current) =>
-        current.map((item) =>
-          item.id === user.id ? { ...item, is_active: nextStatus } : item,
-        ),
-      );
-
-      setSuccess(
-        nextStatus
-          ? "Потребителят е активиран успешно."
-          : "Потребителят е деактивиран успешно.",
+      if (operation.isMounted()) setSuccess(
+        nextStatus ? "Потребителят е активиран успешно." : "Потребителят е деактивиран успешно.",
       );
     } catch (err) {
-      setError(
-        getApiErrorMessage(
-          err,
-          "Грешка при промяна на статуса на потребителя.",
-        ),
-      );
+      if (operation.isMounted()) setError(getApiErrorMessage(err, "Грешка при промяна на статуса на потребителя."));
     } finally {
-      setUpdatingStatusId(null);
+      if (operation.isMounted()) {
+        setUpdatingStatusId(null);
+        refresh();
+      }
+      operation.finish();
     }
   };
 
@@ -173,8 +149,8 @@ const AdminUsersPage: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => void loadUsers()}
-            disabled={loading}
+            onClick={refresh}
+            disabled={loading || operation.busy}
             className={secondaryButton}
           >
             <RefreshCw size={16} className={loading ? "animate-spin" : ""} />{" "}
@@ -186,15 +162,15 @@ const AdminUsersPage: React.FC = () => {
           items={[
             {
               label: "Общо потребители",
-              value: loading ? undefined : users.length,
+              value: !data ? undefined : users.length,
             },
             {
               label: "Администратори",
-              value: loading ? undefined : adminCount,
+              value: !data ? undefined : adminCount,
             },
             {
               label: "Потребители",
-              value: loading ? undefined : users.length - adminCount,
+              value: !data ? undefined : users.length - adminCount,
             },
           ]}
         />
@@ -238,7 +214,7 @@ const AdminUsersPage: React.FC = () => {
               </label>
               <input
                 id="new-user-name"
-                disabled={creating}
+                disabled={operation.busy || !data}
                 className={inputClass}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
@@ -253,7 +229,7 @@ const AdminUsersPage: React.FC = () => {
               </label>
               <input
                 id="new-user-email"
-                disabled={creating}
+                disabled={operation.busy || !data}
                 className={inputClass}
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
@@ -269,7 +245,7 @@ const AdminUsersPage: React.FC = () => {
               onChange={setNewPassword}
               inputClass={inputClass}
               labelClass={labelClass}
-              disabled={creating}
+              disabled={operation.busy || !data}
             />
             <div>
               <label htmlFor="new-user-role" className={labelClass}>
@@ -277,6 +253,7 @@ const AdminUsersPage: React.FC = () => {
               </label>
               <SimpleSelect<Role>
                 id="new-user-role"
+                disabled={operation.busy || !data}
                 value={newRole}
                 onChange={setNewRole}
                 options={[{ value: "user", label: "Потребител" }]}
@@ -284,7 +261,7 @@ const AdminUsersPage: React.FC = () => {
             </div>
             <button
               type="submit"
-              disabled={creating}
+              disabled={operation.busy || !data}
               className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-zinc-950 sm:mt-[22px] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <UserPlus size={16} /> {creating ? "Създаване..." : "Добави"}
@@ -297,7 +274,7 @@ const AdminUsersPage: React.FC = () => {
             <div>
               <h2 className="text-base font-semibold">Всички потребители</h2>
               <p className="mt-1 text-xs text-zinc-500">
-                Показани {filteredUsers.length} от {users.length}
+                {data ? `Показани ${filteredUsers.length} от ${users.length}` : "—"}
               </p>
             </div>
             <div className="relative w-full sm:w-80">
@@ -333,6 +310,8 @@ const AdminUsersPage: React.FC = () => {
                   <AdminTableState colSpan={5}>
                     Зареждане на потребителите...
                   </AdminTableState>
+                ) : readError ? (
+                  <AdminTableState colSpan={5} className="text-red-700">{readError}</AdminTableState>
                 ) : filteredUsers.length === 0 ? (
                   <AdminTableState colSpan={5}>
                     Няма намерени потребители.
@@ -383,6 +362,7 @@ const AdminUsersPage: React.FC = () => {
                           <button
                             type="button"
                             disabled={
+                              operation.busy ||
                               updatingStatusId !== null ||
                               deletingId !== null ||
                               user.role !== "user"
@@ -420,6 +400,7 @@ const AdminUsersPage: React.FC = () => {
                           <button
                             type="button"
                             disabled={
+                              operation.busy ||
                               deletingId !== null ||
                               updatingStatusId !== null ||
                               isAdministrativeRole(user.role)

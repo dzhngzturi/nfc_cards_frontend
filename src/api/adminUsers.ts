@@ -1,5 +1,6 @@
 
 import api from "./client";
+import { parseAdminUsers } from "../features/collections/adminRows";
 import { validateNewAccount } from "../utils/accountValidation";
 import type { Role } from "../context/auth";
 
@@ -12,10 +13,9 @@ export type AdminUser = {
   created_at: string | null;
 };
 
-export async function getAdminUsers(): Promise<AdminUser[]> {
-  const { data } = await api.get<{ users: AdminUser[] }>("/admin/users");
-  if (!Array.isArray(data.users)) throw new Error("Непознат формат на отговора за потребителите.");
-  return data.users;
+export async function getAdminUsers(signal?: AbortSignal): Promise<AdminUser[]> {
+  const { data } = await api.get<unknown>("/admin/users", { signal });
+  return parseAdminUsers(data);
 }
 
 export async function createAdminUser(payload: {

@@ -1,14 +1,16 @@
 import { getApiErrorMessage, getApiValidationErrorMessage } from "../api/errors";
-import { useInitialLoad } from "../hooks/useInitialLoad";
+import { usePaginatedResource } from "../hooks/usePaginatedResource";
+import { useRemoteResource } from "../hooks/useRemoteResource";
+import { useExclusiveOperation } from "../hooks/useExclusiveOperation";
+import { scopeCardOwners } from "../features/collections/adminRows";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import { adminActions, hasPermission, useAuth } from "../context/auth";
 import SimpleSelect from "../components/SimpleSelect";
 // src/pages/AdminCardsPage.tsx
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   getAdminCards,
   getCardOwnerOptions,
-  type CardOwnerOption,
   createAdminCard,
   updateAdminCard,
   activateAdminCardSubscription,
@@ -34,12 +36,9 @@ const AdminCardsPage: React.FC = () => {
   const canEdit = hasPermission(user, ...adminActions.editCards);
   const canCreate = hasPermission(user, ...adminActions.createCards);
   const canSeeOwnerEmail = hasPermission(user, "users.manage");
-  const [cards, setCards] = useState<AdminCard[]>([]);
-  const [users, setUsers] = useState<CardOwnerOption[]>([]);
-
-  const [loading, setLoading] = useState(true);
+  const operation = useExclusiveOperation();
   const [creating, setCreating] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const busy = operation.busy;
   const [editing, setEditing] = useState<AdminCard | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [pending, setPending] = useState<{
@@ -59,134 +58,91 @@ const AdminCardsPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [lastPage, setLastPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const loadCards = useCallback((signal: AbortSignal) =>
+    getAdminCards(page, search, signal), [page, search]);
+  const { data, loading, error: readError, refresh } = usePaginatedResource(
+    loadCards, page, setPage, "Грешка при зареждане на картите.",
+  );
+  const cards = data?.data ?? [];
+  const lastPage = data?.last_page ?? 1;
+  const total = data?.total;
 
-  // ─────────────────────────────────────
-  // helpers
-  // ─────────────────────────────────────
-  // ─────────────────────────────────────
-  // load cards + users
-  // ─────────────────────────────────────
-  const requestVersion = useRef(0);
-  const loadCardsAndUsers = useCallback(async (pageToLoad = 1, searchValue = "", signal?: AbortSignal) => {
-    const version = ++requestVersion.current;
-    const valid = () => !signal?.aborted && version === requestVersion.current;
-    setLoading(true);
-    setError("");
-
-    try {
-      const cardsData = await getAdminCards(pageToLoad, searchValue);
-      if (!valid()) return;
-      setCards(Array.isArray(cardsData.data) ? cardsData.data : []);
-      setPage(cardsData.current_page ?? 1);
-      setLastPage(cardsData.last_page ?? 1);
-      setTotal(cardsData.total ?? 0);
-
-      setUsers([]);
-      if (canCreate) {
-        try {
-          const result = await getCardOwnerOptions();
-          if (valid()) setUsers(
-            canSeeOwnerEmail ? result : result.map(({ id, name }) => ({ id, name })),
-          );
-        } catch {
-          if (valid()) setError("Списъкът с потребители не може да бъде зареден.");
-        }
-      }
-    } catch (err) {
-      if (!valid()) return;
-      setError(getApiErrorMessage(err, "Грешка при зареждане на картите или потребителите."));
-      setCards([]);
-    } finally {
-      if (valid()) setLoading(false);
-    }
-  }, [canCreate, canSeeOwnerEmail]);
-
-  const request = useCallback(async (signal: AbortSignal) => {
-    await loadCardsAndUsers(page, search, signal);
-  }, [loadCardsAndUsers, page, search]);
-  useInitialLoad(request);
+  // Permission-scoped lookup is independent of page/search changes.
+  const loadOwners = useCallback(async (signal: AbortSignal) =>
+    canCreate ? scopeCardOwners(await getCardOwnerOptions(signal), canSeeOwnerEmail) : [],
+    [canCreate, canSeeOwnerEmail]);
+  const owners = useRemoteResource(loadOwners, "Списъкът с потребители не може да бъде зареден.");
+  const users = canCreate ? owners.data ?? [] : [];
 
   // ─────────────────────────────────────
   // create card
   // ─────────────────────────────────────
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canCreate || creating) return;
+    if (!canCreate || !data || owners.status !== "ready" || operation.isRunning()) return;
     setError("");
-
-    if (!newUid.trim() || !newUserId || !users.some((owner) => owner.id === newUserId)) {
+    if (!newUid.trim() || !newUserId || !users.some(owner => owner.id === newUserId)) {
       setError("UID и потребител са задължителни.");
       return;
     }
-
+    if (!operation.begin()) return;
     setCreating(true);
     try {
-      await createAdminCard({
-        uid: newUid.trim(),
-        label: newLabel.trim() || null,
-        status: newStatus,
-        user_id: newUserId,
-      });
-
+      await createAdminCard({ uid: newUid.trim(), label: newLabel.trim() || null,
+        status: newStatus, user_id: newUserId });
+      if (!operation.isMounted()) return;
       setNewUid("");
       setNewLabel("");
       setNewStatus("active");
       setNewUserId("");
-
-      // презареждаме текущата страница
-      await loadCardsAndUsers(page, search);
     } catch (err) {
-      setError(getApiValidationErrorMessage(err, "Грешка при създаване на картата."));
+      if (operation.isMounted()) setError(getApiValidationErrorMessage(err, "Грешка при създаване на картата."));
     } finally {
-      setCreating(false);
+      if (operation.isMounted()) {
+        setCreating(false);
+        refresh();
+      }
+      operation.finish();
     }
   };
 
-  // ─────────────────────────────────────
-  // update / delete
-  // ─────────────────────────────────────
   const saveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit || !editing || busy) return;
-    setBusy(true);
+    if (!canEdit || !editing || !data || !data.data.some(card => card.id === editing.id) || !operation.begin()) return;
     setActionError("");
     try {
-      await updateAdminCard(editing.id, {
-        label: editLabel.trim() || null,
-      });
-      setEditing(null);
-      await loadCardsAndUsers(page, search);
-    } catch {
-      setActionError("Грешка при записване на визитката.");
+      await updateAdminCard(editing.id, { label: editLabel.trim() || null });
+      if (operation.isMounted()) setEditing(null);
+    } catch (error) {
+      if (operation.isMounted()) setActionError(getApiValidationErrorMessage(error, "Грешка при записване на визитката."));
     } finally {
-      setBusy(false);
+      if (operation.isMounted()) refresh();
+      operation.finish();
     }
   };
 
   const confirmAction = async () => {
-    if (!canEdit || !pending || busy) return;
-    setBusy(true);
+    if (!canEdit || !pending || !data?.data.some(card => card.id === pending.card.id &&
+      card.status === pending.card.status && card.subscription_summary.status === pending.card.subscription_summary.status)) {
+      setPending(null);
+      setError("Данните за визитката са променени. Проверете списъка и опитайте отново.");
+      return;
+    }
+    if (!operation.begin()) return;
     setError("");
     try {
       const { card, action } = pending;
-      if (action === "subscription") {
-        await activateAdminCardSubscription(card.id);
-      } else {
-        await updateAdminCard(card.id, {
-          status: card.status === "active" ? "inactive" : "active",
-        });
-      }
-      setPending(null);
-      await loadCardsAndUsers(page, search);
-    } catch {
-      setPending(null);
-      setError(
-        "Действието не беше изпълнено. Проверете данните и опитайте отново.",
-      );
+      if (action === "subscription") await activateAdminCardSubscription(card.id);
+      else await updateAdminCard(card.id, { status: card.status === "active" ? "inactive" : "active" });
+    } catch (error) {
+      if (operation.isMounted()) setError(getApiErrorMessage(error,
+        "Действието не беше изпълнено. Проверете данните и опитайте отново."));
     } finally {
-      setBusy(false);
+      if (operation.isMounted()) {
+        setPending(null);
+        refresh();
+      }
+      operation.finish();
     }
   };
 
@@ -197,9 +153,9 @@ const AdminCardsPage: React.FC = () => {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSearch(searchInput);
+    setSearch(searchInput.trim());
     setPage(1);
-    if (page === 1 && search === searchInput) void loadCardsAndUsers(1, searchInput);
+    if (page === 1 && search === searchInput.trim()) refresh();
   };
 
   // ─────────────────────────────────────
@@ -218,7 +174,7 @@ const AdminCardsPage: React.FC = () => {
               Супер админ панел за управление на всички NFC / QR карти.
             </p>
             <p className="text-[11px] text-zinc-500 mt-1">
-              Общо карти: <span className="font-semibold">{total}</span>
+              Общо карти: <span className="font-semibold">{total ?? "—"}</span>
             </p>
           </div>
 
@@ -245,7 +201,7 @@ const AdminCardsPage: React.FC = () => {
                 setSearch("");
                 setSearchInput("");
                 setPage(1);
-                if (page === 1 && search === "") void loadCardsAndUsers(1, "");
+                if (page === 1 && search === "") refresh();
               }}
               className="px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs md:text-sm hover:bg-zinc-100"
             >
@@ -265,6 +221,11 @@ const AdminCardsPage: React.FC = () => {
         {canCreate && (
           <div className="mb-6 rounded-2xl bg-white border border-zinc-200 px-5 py-5 shadow-sm">
             <h2 className="text-sm font-medium mb-3">Добави нова карта</h2>
+            {owners.status === "error" && (
+              <div role="alert" className="mb-3 text-sm text-red-700">
+                {owners.error} <button type="button" className="underline" disabled={busy} onClick={owners.refresh}>Опитай отново</button>
+              </div>
+            )}
             <form
               onSubmit={handleCreate}
               className="flex flex-col gap-3 md:flex-row md:items-end"
@@ -276,6 +237,7 @@ const AdminCardsPage: React.FC = () => {
                 <input
                   className="w-full rounded-lg bg-white text-zinc-900 border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-300"
                   value={newUid}
+                  disabled={busy}
                   onChange={(e) => setNewUid(e.target.value)}
                   placeholder="CARD-123-DEF"
                 />
@@ -288,6 +250,7 @@ const AdminCardsPage: React.FC = () => {
                 <input
                   className="w-full rounded-lg bg-white text-zinc-900 border border-zinc-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-300"
                   value={newLabel}
+                  disabled={busy}
                   onChange={(e) => setNewLabel(e.target.value)}
                   placeholder="Main NFC card"
                 />
@@ -301,6 +264,7 @@ const AdminCardsPage: React.FC = () => {
                 <SimpleSelect<"active" | "inactive">
                   aria-label="Статус на карта"
                   value={newStatus}
+                  disabled={busy}
                   onChange={setNewStatus}
                   options={[
                     { value: "active", label: "Активна" },
@@ -317,6 +281,7 @@ const AdminCardsPage: React.FC = () => {
                 <SimpleSelect<number | "">
                   aria-label="Собственик"
                   value={newUserId}
+                  disabled={busy || owners.status !== "ready"}
                   onChange={setNewUserId}
                   options={[
                     { value: "", label: "Избери потребител" },
@@ -330,7 +295,7 @@ const AdminCardsPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={creating || loading || users.length === 0}
+                disabled={busy || !data || owners.status !== "ready" || users.length === 0}
                 className="md:w-auto w-full rounded-lg bg-zinc-900 text-white text-sm font-semibold px-4 py-2.5 mt-1 md:mt-0 hover:bg-zinc-800 disabled:opacity-60"
               >
                 {creating ? "Записване..." : "Добави карта"}
@@ -342,6 +307,10 @@ const AdminCardsPage: React.FC = () => {
         {/* CARDS LIST */}
         {loading ? (
           <div className="text-zinc-500 text-sm">Зареждане на картите...</div>
+        ) : readError ? (
+          <div role="alert" className="text-sm text-red-700">
+            {readError} <button type="button" className="underline" onClick={refresh}>Опитай отново</button>
+          </div>
         ) : filteredCards.length === 0 ? (
           <div className="text-zinc-500 text-sm">
             Няма намерени карти (опитай с друг UID / име).
@@ -519,6 +488,7 @@ const AdminCardsPage: React.FC = () => {
               page={page}
               lastPage={lastPage}
               setPage={setPage}
+              busy={busy || loading}
               className="px-2 py-1 rounded border border-zinc-200 bg-white disabled:opacity-50"
             >
               ‹ Предишна
@@ -532,6 +502,7 @@ const AdminCardsPage: React.FC = () => {
               page={page}
               lastPage={lastPage}
               setPage={setPage}
+              busy={busy || loading}
               className="px-2 py-1 rounded border border-zinc-200 bg-white disabled:opacity-50"
             >
               Следваща ›
@@ -541,7 +512,7 @@ const AdminCardsPage: React.FC = () => {
         <Dialog
           open={canEdit && editing !== null}
           onOpenChange={(open) => {
-            if (!open && !busy) setEditing(null);
+            if (!open && !operation.isRunning()) setEditing(null);
           }}
         >
           <DialogContent
@@ -575,6 +546,14 @@ const AdminCardsPage: React.FC = () => {
                   {actionError}
                 </p>
               )}
+              {readError && (
+                <p role="alert" className="text-sm text-red-700">
+                  {readError} <button type="button" className="underline" disabled={busy} onClick={refresh}>Опитай отново</button>
+                </p>
+              )}
+              {data && editing && !data.data.some(card => card.id === editing.id) && (
+                <p role="alert" className="text-sm text-red-700">Визитката вече не е налична в списъка.</p>
+              )}
               <DialogFooter>
                 <Button
                   type="button"
@@ -584,7 +563,7 @@ const AdminCardsPage: React.FC = () => {
                 >
                   Отказ
                 </Button>
-                <Button type="submit" disabled={busy}>
+                <Button type="submit" disabled={busy || !data || !editing || !data.data.some(card => card.id === editing.id)}>
                   {busy ? "Записване..." : "Запази"}
                 </Button>
               </DialogFooter>
@@ -611,7 +590,7 @@ const AdminCardsPage: React.FC = () => {
                 ? "Достъпът чрез тази карта ще бъде спрян. Данните и абонаментът се запазват."
                 : "Картата ще бъде активирана. Ако първата година не е предоставяна, тя ще започне сега."
           }
-          onClose={() => setPending(null)}
+          onClose={() => { if (!operation.isRunning()) setPending(null); }}
           onConfirm={confirmAction}
         />
       </div>

@@ -1,4 +1,5 @@
 import api from "./client";
+import { parseAdminCards, parseCardOwnerOptions } from "../features/collections/adminRows";
 import type { MySubscription } from "./subscription";
 
 type CardOwner = {
@@ -13,9 +14,11 @@ export type CardOwnerOption = {
   email?: string;
 };
 
-export async function getCardOwnerOptions(): Promise<CardOwnerOption[]> {
-  const { data } = await api.get<CardOwnerOption[]>("/admin/cards/owner-options");
-  return data;
+export async function getCardOwnerOptions(signal?: AbortSignal): Promise<CardOwnerOption[]> {
+  const { data } = signal
+    ? await api.get<unknown>("/admin/cards/owner-options", { signal })
+    : await api.get<unknown>("/admin/cards/owner-options");
+  return parseCardOwnerOptions(data);
 }
 
 type Subscription = {
@@ -39,20 +42,20 @@ export type AdminCard = {
   label: string | null;
   status: "active" | "inactive" | string;
   last_scanned_at?: string | null;
-  created_at?: string;
+  created_at?: string | null;
   user?: CardOwner | null;
 };
 
-type CardsPaginator = {
+export type CardsPaginator = {
   data: AdminCard[];
   current_page: number;
   last_page: number;
   total: number;
 };
 
-export async function getAdminCards(page: number, search: string): Promise<CardsPaginator> {
-  const { data } = await api.get<CardsPaginator>("/admin/cards", { params: { page, search: search || undefined } });
-  return data;
+export async function getAdminCards(page: number, search: string, signal?: AbortSignal): Promise<CardsPaginator> {
+  const { data } = await api.get<unknown>("/admin/cards", { params: { page, search: search || undefined }, signal });
+  return parseAdminCards(data);
 }
 
 export async function createAdminCard(payload: { uid: string; label: string | null; status: "active" | "inactive"; user_id: number }) {

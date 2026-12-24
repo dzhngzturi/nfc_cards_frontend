@@ -1,25 +1,23 @@
-import { useInitialLoad } from "../hooks/useInitialLoad";
+import { usePaginatedResource } from "../hooks/usePaginatedResource";
 import AdminTableState from "../components/admin/AdminTableState";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 // src/pages/admin/AdminInquiriesPage.tsx
 import React from "react";
 import { formatDateTime } from "../utils/formatDate";
-import { useDebouncedValue } from "../hooks/useDebouncedValue";
-import { getApiErrorMessage } from "../api/errors";
+import { usePaginatedSearch } from "../hooks/usePaginatedSearch";
 import { Link } from "react-router-dom";
 import {
-  fetchAdminInquiries,
+  getAdminInquiryPage,
   type InquiryStatus,
   type AdminInquiry,
-  type AdminInquiriesResponse,
 } from "../api/adminInquiries";
 
 function cn(...xs: Array<string | false | null | undefined>) {
   return xs.filter(Boolean).join(" ");
 }
 
-type SortKey = NonNullable<Parameters<typeof fetchAdminInquiries>[0]["sort"]>;
-type SortDir = NonNullable<Parameters<typeof fetchAdminInquiries>[0]["dir"]>;
+type SortKey = NonNullable<Parameters<typeof getAdminInquiryPage>[0]["sort"]>;
+type SortDir = NonNullable<Parameters<typeof getAdminInquiryPage>[0]["dir"]>;
 
 function StatusBadge({ status }: { status: InquiryStatus }) {
   const map: Record<InquiryStatus, string> = {
@@ -91,51 +89,16 @@ const AdminInquiriesPage: React.FC = () => {
   const [days, setDays] = React.useState<number>(1); // ✅ Today first
   const [status, setStatus] = React.useState<"all" | InquiryStatus>("all");
 
-  const [q, setQ] = React.useState("");
-  const qDebounced = useDebouncedValue(q, 450);
-
-  const [page, setPage] = React.useState(1);
+  const { search: q, setSearch: setQ, query, page, setPage, commitNow } = usePaginatedSearch(450);
   const [sortKey, setSortKey] = React.useState<SortKey>("created_at");
   const [sortDir, setSortDir] = React.useState<SortDir>("desc");
-
-  const [settledKey, setSettledKey] = React.useState<string | null>(null);
-  const [revision, setRevision] = React.useState(0);
-  const [data, setData] = React.useState<AdminInquiriesResponse | null>(null);
-  const [error, setError] = React.useState("");
-
-  const requestKey = JSON.stringify([days, status, qDebounced, page, sortKey, sortDir, revision]);
-  const valid = true;
-  const loading = valid && settledKey !== requestKey;
-  const request = React.useCallback(async (signal: AbortSignal) => {
-    if (!valid) return;
-    try {
-      const d = await fetchAdminInquiries({
-        days,
-        status,
-        q: qDebounced.trim() || undefined,
-        page,
-        sort: sortKey,
-        dir: sortDir,
-      });
-      if (signal.aborted) return;
-      setError("");
-      setData(d);
-    } catch (err) {
-      if (signal.aborted) return;
-      setError(
-        getApiErrorMessage(
-          err,
-          "Неуспешно зареждане на запитванията. Опитай отново.",
-        ),
-      );
-    } finally {
-      if (!signal.aborted) setSettledKey(requestKey);
-    }
-  }, [days, status, qDebounced, page, sortKey, sortDir, requestKey, valid]);
-
-  useInitialLoad(request);
-
-  const load = () => setRevision((value) => value + 1);
+  const request = React.useCallback((signal: AbortSignal) => getAdminInquiryPage({
+    days, status, q: query || undefined, page, sort: sortKey, dir: sortDir,
+  }, signal), [days, status, query, page, sortKey, sortDir]);
+  const { data, error, loading, refresh } = usePaginatedResource(
+    request, page, setPage, "Неуспешно зареждане на запитванията. Опитай отново.",
+  );
+  const load = () => { commitNow(); refresh(); };
 
   const toggleSort = (key: SortKey) => {
     setPage(1);
@@ -147,8 +110,8 @@ const AdminInquiriesPage: React.FC = () => {
     }
   };
 
-  const current = data?.pagination?.current_page ?? page;
-  const last = data?.pagination?.last_page ?? 1;
+  const current = data?.current_page ?? page;
+  const last = data?.last_page ?? 1;
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 text-zinc-900">
@@ -233,10 +196,7 @@ const AdminInquiriesPage: React.FC = () => {
               "
               placeholder="Търси по име, имейл, телефон…"
               value={q}
-              onChange={(e) => {
-                setPage(1);
-                setQ(e.target.value);
-              }}
+              onChange={(e) => setQ(e.target.value)}
             />
             <button
               className="
@@ -293,7 +253,7 @@ const AdminInquiriesPage: React.FC = () => {
             </thead>
 
             <tbody>
-              {(data?.inquiries || []).map((i: AdminInquiry) => (
+              {(data?.data || []).map((i: AdminInquiry) => (
                 <tr
                   key={i.id}
                   className="border-t border-zinc-100 hover:bg-zinc-50 transition"
@@ -334,8 +294,8 @@ const AdminInquiriesPage: React.FC = () => {
                 </tr>
               ))}
 
-              {!loading &&
-                (!data?.inquiries || data.inquiries.length === 0) && (
+              {!loading && !error &&
+                (!data?.data || data.data.length === 0) && (
                   <AdminTableState colSpan={7} className="px-4 py-8 text-zinc-500">
                       Няма намерени запитвания.
                     </AdminTableState>
@@ -347,19 +307,19 @@ const AdminInquiriesPage: React.FC = () => {
         {/* Pagination */}
         <div className="p-4 border-t border-zinc-200 flex items-center justify-between text-xs text-zinc-600">
           <div>
-            Page <span className="text-zinc-900">{current}</span> /{" "}
-            <span className="text-zinc-900">{last}</span>
+            {data ? <>Page <span className="text-zinc-900">{current}</span> /{" "}
+            <span className="text-zinc-900">{last}</span></> : "—"}
           </div>
 
           <div className="flex gap-2">
-            <AdminPaginationButton direction="previous" page={current} lastPage={last} setPage={setPage} busy={loading} className="
+            <AdminPaginationButton direction="previous" page={current} lastPage={last} setPage={setPage} busy={loading || !!error} className="
                 rounded-xl border border-zinc-300 bg-white px-3 py-1.5
                 hover:bg-zinc-100 transition disabled:opacity-50
               ">
               Prev
             </AdminPaginationButton>
 
-            <AdminPaginationButton direction="next" page={current} lastPage={last} setPage={setPage} busy={loading} className="
+            <AdminPaginationButton direction="next" page={current} lastPage={last} setPage={setPage} busy={loading || !!error} className="
                 rounded-xl border border-zinc-300 bg-white px-3 py-1.5
                 hover:bg-zinc-100 transition disabled:opacity-50
               ">
