@@ -1,9 +1,10 @@
 import { resolveAssetUrl } from "@/utils/assetUrl";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
-import { getApiValidationErrorMessage } from "../../api/errors";
+import { getOperationErrorMessage } from "../../api/errors";
 import { uploadSiteImage } from "../../api/siteContent";
 import { validateImageFile } from "@/utils/imageOptimization";
+import { SiteEditorError } from "../../features/siteEditor/state";
 import { SiteUploadContext } from "../../features/siteEditor/uploadContext";
 
 type MediaUploaderProps = {
@@ -48,9 +49,9 @@ export default function MediaUploader({
     } catch (err) {
       if (state.mounted)
         setError(
-          err instanceof Error && !("response" in err)
+          err instanceof SiteEditorError
             ? err.message
-            : getApiValidationErrorMessage(
+            : getOperationErrorMessage(
                 err,
                 "Грешка при качването на снимката.",
               ),

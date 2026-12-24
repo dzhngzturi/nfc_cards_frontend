@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import api from "../api/client";
+import { getCustomerCards, type CustomerCard as Card } from "../api/customerCards";
+import { getApiErrorMessage } from "../api/errors";
 import { adminActions, hasPermission, useAuth } from "../context/auth";
 import { Link } from "react-router-dom";
 import {
@@ -18,15 +19,6 @@ import {
   X,
 } from "lucide-react";
 
-type Card = {
-  id: number;
-  uid: string;
-  label: string | null;
-  status: "active" | "inactive";
-  created_at?: string;
-  profile?: { full_name: string; job_title: string | null };
-};
-
 type StatusFilter = "all" | "active" | "inactive";
 
 const CardsPage: React.FC = () => {
@@ -42,12 +34,11 @@ const CardsPage: React.FC = () => {
   const canCreate = hasPermission(user, ...adminActions.createCards);
 
   const requestCards = useCallback((signal?: AbortSignal) => {
-    return api.get<Card[]>("/cards", { signal }).then((res) => {
-      if (!signal?.aborted) setCards(Array.isArray(res.data) ? res.data : []);
+    return getCustomerCards(signal).then((data) => {
+      if (!signal?.aborted) setCards(data);
     }).catch((err: unknown) => {
       if (signal?.aborted) return;
-      console.error("Error loading cards", err);
-      setError("Не успяхме да заредим визитките. Опитай отново.");
+      setError(getApiErrorMessage(err, "Не успяхме да заредим визитките. Опитай отново."));
     }).finally(() => {
       if (!signal?.aborted) setLoading(false);
     });

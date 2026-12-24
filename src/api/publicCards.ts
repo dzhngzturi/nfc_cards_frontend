@@ -1,4 +1,5 @@
 import api from "./client";
+import { getResponseStatus } from "./httpErrors";
 import { buildLeadPayload, parsePublicCard, publicCardPath, type PublicLead } from "../features/publicCard/state";
 
 const anonymous = { Authorization: false } as const;
@@ -16,7 +17,7 @@ export async function submitPublicLead(uid: string, lead: PublicLead, signal?: A
 }
 
 export function isUnavailableCard(error: unknown): boolean {
-  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+  const status = getResponseStatus(error);
   return status === 403 || status === 404 || status === 410;
 }
 

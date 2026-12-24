@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { isAxiosError } from "axios";
+import { getHttpStatus } from "../../api/errors";
 import { confirmOrderByEmail } from "@/api/orders";
 import PageLoader from "@/components/PageLoader";
 import OrderStatusCard from "@/components/orders/OrderStatusCard";
@@ -59,9 +59,7 @@ function OrderConfirmation({
     } catch (error) {
       setState({
         kind: "error",
-        failure: confirmationFailure(
-          isAxiosError(error) ? error.response?.status : undefined,
-        ),
+        failure: confirmationFailure(getHttpStatus(error)),
       });
     } finally {
       inFlight.current = false;

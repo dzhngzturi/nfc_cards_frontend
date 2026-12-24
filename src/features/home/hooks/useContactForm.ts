@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { sendPublicInquiry } from "../../../api/publicInquiries";
+import { getApiValidationErrorMessage } from "../../../api/errors";
 import { validateContact, type ContactErrors } from "../validation/contactValidation";
 
 export type ContactToast = { type: "success" | "error"; message: string };
@@ -33,15 +34,17 @@ export function useContactForm() {
         full_name: name, email, phone, business_type: businessType,
         message, source: "website",
       });
-      if (!res?.ok) throw new Error(res?.message || "Грешка при изпращане");
+      if (!res.ok) {
+        setToast({ type: "error", message: res.message });
+        return;
+      }
       setToast({ type: "success", message: "Благодарим! Ще се свържем с теб скоро." });
       form.reset();
       setBusinessType("");
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { message?: string } }; message?: string };
       setToast({
         type: "error",
-        message: error?.response?.data?.message || error?.message || "Опитай отново.",
+        message: getApiValidationErrorMessage(err, "Не успяхме да изпратим запитването. Опитай отново."),
       });
     } finally {
       setIsSubmitting(false);

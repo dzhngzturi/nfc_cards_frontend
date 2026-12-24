@@ -148,7 +148,6 @@ const AdminAnalyticsPage: React.FC = () => {
       setCardsData(c);
     } catch (err) {
       if (signal.aborted) return;
-      console.error("Admin analytics load failed:", err);
       setError(
         getApiErrorMessage(
           err,

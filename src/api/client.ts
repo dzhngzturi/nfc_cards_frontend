@@ -1,4 +1,6 @@
 import axios from "axios";
+import { getHttpStatus } from "./httpErrors";
+import { getApiRequestPath } from "./requestScope";
 import {
   createAuthSession,
   createBrowserTokenStorage,
@@ -29,20 +31,18 @@ export const authSession = createAuthSession(createBrowserTokenStorage(), {
     headers: { Authorization: `Bearer ${token}` },
     timeout: AUTH_TIMEOUT_MS,
   }),
-  status: (error) => axios.isAxiosError(error) ? error.response?.status : undefined,
+  status: getHttpStatus,
 });
 
-function relativePath(url?: string): string | null {
-  if (!url?.startsWith("/") || url.startsWith("//") || url.includes("\\")) return null;
-  // Do not attach credentials to arbitrary absolute URLs.
-  return url.split(/[?#]/)[0].replace(/\/+$/, "");
-}
-
 api.interceptors.request.use((config) => {
-  const path = relativePath(config.url);
-  if (path === "/login") {
+  const path = getApiRequestPath(config.url, config.baseURL, api.defaults.baseURL);
+  if (path === null) {
     config.headers.delete("Authorization");
-  } else if (path !== null && !config.headers.has("Authorization")) {
+    config.headers.delete("X-Guest-Token");
+    config.headers.delete("Idempotency-Key");
+  } else if (path === "/login") {
+    config.headers.delete("Authorization");
+  } else if (!config.headers.has("Authorization")) {
     const token = authSession.getToken();
     if (token) config.headers.set("Authorization", `Bearer ${token}`);
   }
@@ -51,15 +51,15 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(undefined, (error: unknown) => {
   if (axios.isAxiosError(error)) {
-    const path = relativePath(error.config?.url);
+    const path = getApiRequestPath(error.config?.url, error.config?.baseURL, api.defaults.baseURL);
     const authorization = error.config?.headers?.get("Authorization");
     if (isProtectedApiPath(path) && typeof authorization === "string" &&
-      authorization.startsWith("Bearer ")) {
+        authorization.startsWith("Bearer ")) {
       const expectedToken = authorization.slice("Bearer ".length);
       if (expectedToken === authSession.getToken()) {
-        if (error.response?.status === 401) {
+        if (getHttpStatus(error) === 401) {
           authSession.invalidate(expectedToken);
-        } else if (error.response?.status === 403) {
+        } else if (getHttpStatus(error) === 403) {
           // A permission denial is not an invalid session. Recheck /me.
           void authSession.refresh();
         }

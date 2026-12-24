@@ -1,14 +1,10 @@
 import React from "react";
-import api from "@/api/client";
+import { getAdminPaymentMethods, saveAdminPaymentMethods, type PaymentMethods } from "@/api/payments";
+import { getApiErrorMessage, getApiValidationErrorMessage } from "@/api/errors";
 import toast from "react-hot-toast";
 import { CreditCard, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-
-type PaymentMethods = {
-  cash_on_delivery: boolean;
-  bank_transfer: boolean;
-};
 
 export default function AdminPaymentSettingsPage() {
   const [methods, setMethods] = React.useState<PaymentMethods>({
@@ -20,22 +16,21 @@ export default function AdminPaymentSettingsPage() {
   const [error, setError] = React.useState("");
 
   React.useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
-    api
-      .get("/admin/payment-settings")
-      .then(({ data }) => {
-        if (active) setMethods(data.payment_methods);
+    getAdminPaymentMethods(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setMethods(data);
       })
-      .catch(() => {
-        if (active) setError("Не успяхме да заредим настройките.");
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setError(getApiErrorMessage(error, "Не успяхме да заредим настройките."));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -55,11 +50,11 @@ export default function AdminPaymentSettingsPage() {
     setSaving(true);
 
     try {
-      const { data } = await api.put("/admin/payment-settings", methods);
-      setMethods(data.payment_methods);
+      const data = await saveAdminPaymentMethods(methods);
+      setMethods(data);
       toast.success("Настройките са запазени успешно.");
-    } catch {
-      toast.error("Не успяхме да запазим настройките.");
+    } catch (error) {
+      toast.error(getApiValidationErrorMessage(error, "Не успяхме да запазим настройките."));
     } finally {
       setSaving(false);
     }

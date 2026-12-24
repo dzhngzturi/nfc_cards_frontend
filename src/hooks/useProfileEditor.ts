@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { isAxiosError } from "axios";
 import toast from "react-hot-toast";
 import { getProfile, saveProfile, uploadProfileMedia, removeProfileMedia } from "../api/profile";
-import { getApiValidationErrorMessage } from "../api/errors";
+import { getApiValidationErrorMessage, getHttpStatus, getOperationErrorMessage } from "../api/errors";
 import {
   createProfileEditor, changeProfileField, changeProfileMode, changeProfileSocial,
   buildProfileUpdate, applySavedProfile, applyMediaMutation, ProfileValidationError,
@@ -12,10 +11,8 @@ import { createProfileOperationGate, type ProfileOperation } from "../features/p
 
 function profileError(error: unknown, fallback: string): string {
   if (error instanceof ProfileValidationError) return error.message;
-  if (isAxiosError(error)) {
-    return error.response?.status === 422 ? getApiValidationErrorMessage(error, fallback) : fallback;
-  }
-  return error instanceof Error ? error.message : fallback;
+  if (getHttpStatus(error) === 422) return getApiValidationErrorMessage(error, fallback);
+  return getOperationErrorMessage(error, fallback);
 }
 
 export function useProfileEditor(ownerId: number) {

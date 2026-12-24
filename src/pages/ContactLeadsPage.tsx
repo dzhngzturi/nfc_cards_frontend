@@ -1,6 +1,7 @@
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import api from "../api/client";
+import { getContactLeads, deleteContactLead, type ContactLead } from "../api/contactLeads";
+import { getApiErrorMessage } from "../api/errors";
 import {
   Inbox,
   Search,
@@ -19,25 +20,6 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { FaViber } from "react-icons/fa";
-
-type ContactLead = {
-  id: number;
-  name: string;
-  phone: string;
-  email: string | null;
-  message: string | null;
-  source: string | null;
-  created_at: string;
-  card: { id: number; uid: string; label: string | null } | null;
-};
-
-type LeadsResponse = {
-  data: ContactLead[];
-  current_page: number;
-  last_page: number;
-  total: number;
-  per_page: number;
-};
 
 const formatDate = (date: string) =>
   new Date(date).toLocaleString("bg-BG", {
@@ -124,15 +106,9 @@ const ContactLeadsPage: React.FC = () => {
 
   const fetchLeads = useCallback(() => {
     const id = ++requestId.current;
-    return api.get<LeadsResponse>("/dashboard/leads", {
-        params: {
-          page,
-          ...(debouncedSearch ? { search: debouncedSearch } : {}),
-        },
-      }).then((response) => {
+    return getContactLeads(page, debouncedSearch).then((result) => {
       if (id !== requestId.current) return;
       setError("");
-      const result = response.data;
       const maxPage = Math.max(1, result.last_page ?? 1);
       if (page > maxPage) {
         setPage(maxPage);
@@ -142,11 +118,11 @@ const ContactLeadsPage: React.FC = () => {
       setPage(result.current_page ?? page);
       setLastPage(maxPage);
       setTotal(result.total ?? 0);
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (id !== requestId.current) return;
       setLeads([]);
       setTotal(0);
-      setError("Неуспешно зареждане на получените контакти.");
+      setError(getApiErrorMessage(error, "Неуспешно зареждане на получените контакти."));
     }).finally(() => {
       if (id === requestId.current) setSettledKey(requestKey);
     });
@@ -164,12 +140,12 @@ const ContactLeadsPage: React.FC = () => {
     setDeleting(true);
     setDeleteError("");
     try {
-      await api.delete(`/dashboard/leads/${deleteTarget.id}`);
+      await deleteContactLead(deleteTarget.id);
       if (selected?.id === deleteTarget.id) setSelected(null);
       setDeleteTarget(null);
       setRefreshKey((n) => n + 1);
-    } catch {
-      setDeleteError("Контактът не беше изтрит. Опитай отново.");
+    } catch (error) {
+      setDeleteError(getApiErrorMessage(error, "Контактът не беше изтрит. Опитай отново."));
     } finally {
       setDeleting(false);
     }

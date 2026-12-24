@@ -1,3 +1,4 @@
+import { getApiErrorMessage, getApiValidationErrorMessage } from "../api/errors";
 import { useInitialLoad } from "../hooks/useInitialLoad";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import { adminActions, hasPermission, useAuth } from "../context/auth";
@@ -95,8 +96,7 @@ const AdminCardsPage: React.FC = () => {
       }
     } catch (err) {
       if (!valid()) return;
-      console.error(err);
-      setError("Грешка при зареждане на картите или потребителите.");
+      setError(getApiErrorMessage(err, "Грешка при зареждане на картите или потребителите."));
       setCards([]);
     } finally {
       if (valid()) setLoading(false);
@@ -138,8 +138,7 @@ const AdminCardsPage: React.FC = () => {
       // презареждаме текущата страница
       await loadCardsAndUsers(page, search);
     } catch (err) {
-      console.error(err);
-      setError("Грешка при създаване на картата.");
+      setError(getApiValidationErrorMessage(err, "Грешка при създаване на картата."));
     } finally {
       setCreating(false);
     }

@@ -131,4 +131,41 @@ describe("authenticated API client", () => {
     await logout;
     expect(authorization).toBe("Bearer token-1");
   });
+  it("does not forward credentials when the per-request base URL is overridden", async () => {
+    api.defaults.adapter = async (config) => {
+      expect(config.headers.get("Authorization")).toBeUndefined();
+      expect(config.headers.get("X-Guest-Token")).toBeUndefined();
+      expect(config.headers.get("Idempotency-Key")).toBeUndefined();
+      return response(config, {});
+    };
+    await api.get("/profile", {
+      baseURL: "https://outside.test/api",
+      headers: { Authorization: "Bearer token-1", "X-Guest-Token": "guest", "Idempotency-Key": "order" },
+    });
+    expect(session.getToken()).toBe("token-1");
+  });
+
+  it("strips explicit authorization on absolute and ambiguous URLs", async () => {
+    api.defaults.adapter = async (config) => {
+      expect(config.headers.get("Authorization")).toBeUndefined();
+      return response(config, {});
+    };
+    await api.get("https://outside.test/profile", { headers: { Authorization: "Bearer token-1" } });
+    await api.get("/../profile", { headers: { Authorization: "Bearer token-1" } });
+  });
+
+  it("does not invalidate the current session on a foreign base URL's 401", async () => {
+    api.defaults.adapter = async (config) => rejectStatus(config, 401);
+    await expect(api.get("/profile", { baseURL: "https://outside.test/api" })).rejects.toThrow();
+    expect(session.getToken()).toBe("token-1");
+  });
+
+  it("honors explicit anonymous request mode", async () => {
+    api.defaults.adapter = async (config) => {
+      expect(config.headers.get("Authorization")).toBe(false);
+      return response(config, {});
+    };
+    await api.post("/public/inquiries", {}, { headers: { Authorization: false } });
+  });
+
 });

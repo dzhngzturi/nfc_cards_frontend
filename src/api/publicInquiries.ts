@@ -1,5 +1,6 @@
 // src/api/publicInquiries.ts
 import api from "./client";
+import { safeErrorText } from "./httpErrors";
 
 export type PublicInquiryPayload = {
   full_name: string;
@@ -34,10 +35,21 @@ export async function sendPublicInquiry(payload: PublicInquiryPayload): Promise<
     utm_source: payload.utm_source ?? getUtmParam("utm_source"),
     utm_medium: payload.utm_medium ?? getUtmParam("utm_medium"),
     utm_campaign: payload.utm_campaign ?? getUtmParam("utm_campaign"),
-    referrer: payload.referrer ?? (document.referrer || null),
+    referrer: payload.referrer ?? (typeof document !== "undefined" ? document.referrer || null : null),
     ...payload,
   };
 
-  const { data } = await api.post("/public/inquiries", withTracking);
-  return data;
+  const { data } = await api.post<unknown>("/public/inquiries", withTracking, {
+    headers: { Authorization: false },
+  });
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const result = data as Record<string, unknown>;
+    if (result.ok === true && typeof result.id === "number" && Number.isSafeInteger(result.id) && result.id > 0) {
+      return { ok: true, id: result.id };
+    }
+    if (result.ok === false) {
+      return { ok: false, message: safeErrorText(result.message) ?? "Не успяхме да изпратим запитването." };
+    }
+  }
+  throw new Error("Няма потвърждение за изпратеното запитване.");
 }

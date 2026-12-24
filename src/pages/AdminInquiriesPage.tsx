@@ -122,7 +122,6 @@ const AdminInquiriesPage: React.FC = () => {
       setData(d);
     } catch (err) {
       if (signal.aborted) return;
-      console.error(err);
       setError(
         getApiErrorMessage(
           err,

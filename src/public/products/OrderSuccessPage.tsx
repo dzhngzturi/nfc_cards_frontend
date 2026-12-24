@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { isAxiosError } from "axios";
+import { getHttpStatus } from "../../api/errors";
 import { getOrder, type OrderAccess } from "@/api/orders";
 import { useAuth } from "@/context/auth";
 import PageLoader from "@/components/PageLoader";
@@ -106,9 +106,7 @@ function LookupAttempt({
         if (!controller.signal.aborted) {
           setState({
             kind: "error",
-            failure: orderLookupFailure(
-              isAxiosError(error) ? error.response?.status : undefined,
-            ),
+            failure: orderLookupFailure(getHttpStatus(error)),
           });
         }
       });

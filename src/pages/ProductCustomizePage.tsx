@@ -1,5 +1,6 @@
 // src/pages/ProductCustomizePage.tsx
 import React from "react";
+import { getOperationErrorMessage } from "@/api/errors";
 import { useImagePreview } from "@/hooks/useImagePreview";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Upload, Rotate3D, QrCode, Radio } from "lucide-react";
@@ -160,8 +161,7 @@ const ProductCustomizePage: React.FC = () => {
           setReviewUrl("");
         }
         setFlipped(false);
-      } catch (e) {
-        console.error(e);
+      } catch {
         if (!mounted) return;
         setLoadError(true);
         setProduct(null);
@@ -212,9 +212,7 @@ const ProductCustomizePage: React.FC = () => {
       navigate("/cart");
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Неуспешно качване или добавяне в количката.",
+        getOperationErrorMessage(error, "Неуспешно качване или добавяне в количката."),
       );
     } finally {
       setUploading(false);
@@ -255,9 +253,7 @@ const ProductCustomizePage: React.FC = () => {
       navigate("/cart");
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Неуспешно качване или невалиден линк.",
+        getOperationErrorMessage(error, "Неуспешно качване или невалиден линк."),
       );
     } finally {
       setUploading(false);

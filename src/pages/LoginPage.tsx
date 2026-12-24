@@ -1,7 +1,5 @@
 import React, { useState } from "react";
-import { isAxiosError } from "axios";
-import { SessionError } from "../context/session";
-import { AccountValidationError } from "../utils/accountValidation";
+import { getLoginErrorMessage } from "../api/errors";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/auth";
 
@@ -24,18 +22,7 @@ const LoginPage: React.FC = () => {
       await login(email, password);
       navigate("/dashboard/profile", { replace: true });
     } catch (error) {
-      if (isAxiosError(error)) {
-        const status = error.response?.status;
-        if (status === 401 || status === 403 || status === 422) {
-          setError("Невалиден email или парола.");
-        } else if (status === 429) {
-          setError("Твърде много опити за вход. Опитай отново след малко.");
-        } else {
-          setError("Входът временно не е достъпен. Провери връзката си и опитай отново.");
-        }
-      } else {
-        setError(error instanceof SessionError || error instanceof AccountValidationError ? error.message : "Неуспешен вход. Опитай отново.");
-      }
+      setError(getLoginErrorMessage(error));
     } finally {
       setSubmitting(false);
     }

@@ -1,5 +1,6 @@
 // src/pages/CartPage.tsx
 import React from "react";
+import { getOperationErrorMessage } from "@/api/errors";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useProducts } from "@/hooks/useProducts";
@@ -84,7 +85,7 @@ export default function CartPage() {
       setNow(Date.now());
     } catch (e) {
       setActionError(
-        e instanceof Error ? e.message : "Неуспешно качване на лого.",
+        getOperationErrorMessage(e, "Неуспешно качване на лого."),
       );
     } finally {
       uploadingRef.current = false;

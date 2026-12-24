@@ -3,11 +3,8 @@ import { isPositiveInteger } from "../features/commerce/validation";
 import { isConfirmationToken, parseVerifiedOrder, type VerifiedOrder } from "../features/commerce/orderStatus";
 import { isGuestOrderToken } from "../features/commerce/orderReceipt";
 
-export type PaymentMethod =
-  | "cash_on_delivery"
-  | "bank_transfer";
-
-export type PaymentMethods = Record<PaymentMethod, boolean>;
+import type { PaymentMethod } from "./payments";
+export { getPaymentMethods, type PaymentMethod, type PaymentMethods } from "./payments";
 
 export type CreateOrderItem = {
   product_id?: number;
@@ -43,8 +40,8 @@ export async function createOrder(
   const session = authSession.getSnapshot();
   const token = authSession.getToken();
   if (session.status === "checking" || session.status === "unavailable" ||
-    session.user?.id !== (ownerId ?? undefined) ||
-    (ownerId === null ? token !== null : !token)) {
+      session.user?.id !== (ownerId ?? undefined) ||
+      (ownerId === null ? token !== null : !token)) {
     throw new Error("Потребителската сесия е променена. Възстанови първоначалната сесия.");
   }
   const { idempotency_key, ...body } = payload;
@@ -61,24 +58,6 @@ export async function createOrder(
   return data?.order as CreatedOrder;
 }
 
-export async function getPaymentMethods(): Promise<PaymentMethods> {
-  const { data } = await api.get("/public/payment-methods");
-
-  const methods = data?.payment_methods;
-
-  if (
-    typeof methods?.cash_on_delivery !== "boolean" ||
-    typeof methods?.bank_transfer !== "boolean"
-  ) {
-    throw new Error("Invalid payment settings response");
-  }
-
-  return {
-    cash_on_delivery: methods.cash_on_delivery,
-    bank_transfer: methods.bank_transfer,
-  };
-}
-
 export type OrderAccess =
   | { ownerId: number; guestToken?: never }
   | { ownerId: null; guestToken: string };
@@ -91,11 +70,11 @@ export async function getOrder(
   const session = authSession.getSnapshot();
   const token = authSession.getToken();
   if (!isPositiveInteger(id) ||
-    session.status === "checking" || session.status === "unavailable" ||
-    session.user?.id !== (access.ownerId ?? undefined) ||
-    (access.ownerId === null
-      ? token !== null || !isGuestOrderToken(access.guestToken)
-      : !isPositiveInteger(access.ownerId) || !token || access.guestToken !== undefined)) {
+      session.status === "checking" || session.status === "unavailable" ||
+      session.user?.id !== (access.ownerId ?? undefined) ||
+      (access.ownerId === null
+        ? token !== null || !isGuestOrderToken(access.guestToken)
+        : !isPositiveInteger(access.ownerId) || !token || access.guestToken !== undefined)) {
     throw new Error("Invalid order access");
   }
 
@@ -110,8 +89,8 @@ export async function getOrder(
   // Discard a response if login/logout occurred while the request was in flight.
   const current = authSession.getSnapshot();
   if (authSession.getToken() !== token ||
-    current.status !== session.status ||
-    current.user?.id !== session.user?.id) {
+      current.status !== session.status ||
+      current.user?.id !== session.user?.id) {
     throw new Error("Order session changed");
   }
   return parseVerifiedOrder(data?.order, id);

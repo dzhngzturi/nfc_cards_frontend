@@ -48,8 +48,7 @@ const AdminUsersPage: React.FC = () => {
       })
       .catch((err: unknown) => {
         if (signal?.aborted) return;
-        console.error(err);
-        setError("Грешка при зареждане на потребителите.");
+        setError(getApiErrorMessage(err, "Грешка при зареждане на потребителите."));
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -104,7 +103,6 @@ const AdminUsersPage: React.FC = () => {
       setUsers((current) => current.filter((item) => item.id !== user.id));
       setSuccess("Потребителят е изтрит успешно.");
     } catch (err) {
-      console.error(err);
       setError(getApiErrorMessage(err, "Грешка при изтриване на потребителя."));
     } finally {
       setDeletingId(null);
@@ -135,7 +133,6 @@ const AdminUsersPage: React.FC = () => {
           : "Потребителят е деактивиран успешно.",
       );
     } catch (err) {
-      console.error(err);
       setError(
         getApiErrorMessage(
           err,
