@@ -1,8 +1,18 @@
 // src/pages/ProfilePage.tsx
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
-import api from "../api/client";
+import { useAuth } from "../context/auth";
+import { useProfileEditor } from "../hooks/useProfileEditor";
+import {
+  profileNameLocked,
+  type ProfileMode,
+  type ProfileMediaKind,
+} from "../features/profile/profileState";
+import {
+  isAutoSocial,
+  socialDisplayValue,
+} from "../features/profile/socialDraft";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 
 import ImageEditorModal from "../components/ImageEditorModal";
@@ -17,53 +27,7 @@ import {
   FaViber,
 } from "react-icons/fa";
 import { SiRevolut } from "react-icons/si";
-import { optimizeImage, validateImageFile } from "@/utils/imageOptimization";
-
-/* ---------------------- TYPES ---------------------- */
-
-type Mode = "standard" | "exchange" | "connect" | "jumplink";
-
-type Profile = {
-  id: number;
-
-  full_name: string;
-
-  job_title: string | null;
-
-  company: string | null;
-
-  phone: string | null;
-
-  email: string | null;
-
-  website: string | null;
-
-  bio: string | null;
-
-  social_links: Record<string, string> | null;
-
-  mode: Mode;
-
-  jumplink_url: string | null;
-
-  avatar_url: string | null;
-
-  cover_image_url: string | null;
-
-  avatar_position?: number | null;
-
-  cover_position?: number | null;
-};
-
-type UploadResponse = {
-  ok?: boolean;
-
-  avatar_url?: string;
-
-  cover_image_url?: string;
-
-  profile?: Profile;
-};
+import { validateImageFile } from "@/utils/imageOptimization";
 
 /* ------------------ SOCIAL ICONS ------------------- */
 
@@ -141,403 +105,90 @@ const getSocialIcon = (key: string) => {
   }
 };
 
-/* ----------- SOCIAL PROFILE INPUT HELPERS ----------- */
-
-type AutoSocial = "whatsapp" | "viber" | "telegram" | "snapchat" | "revolut";
-
-const socialPrefixes: Record<AutoSocial, string> = {
-  whatsapp: "https://wa.me/",
-  viber: "https://viber.me/",
-  telegram: "https://t.me/",
-  snapchat: "https://www.snapchat.com/add/",
-  revolut: "https://revolut.me/",
-};
-
-const isAutoSocial = (key: string): key is AutoSocial =>
-  Object.prototype.hasOwnProperty.call(socialPrefixes, key);
-
-// Display only the user-specific portion of previously saved links.
-const socialDisplayValue = (key: string, stored: string): string => {
-  const value = (stored || "").trim();
-  if (!value || !isAutoSocial(key)) return value;
-
-  if (key === "whatsapp") {
-    const match = value.match(/^https?:\/\/(?:www\.)?wa\.me\/(\d+)\/?$/i);
-    return match ? `+${match[1]}` : value;
-  }
-
-  if (key === "viber") {
-    if (value.startsWith("viber://chat?number=")) {
-      const encoded = value.split("number=")[1] || "";
-      try {
-        return decodeURIComponent(encoded);
-      } catch {
-        return encoded;
-      }
-    }
-    return value;
-  }
-
-  const prefix = socialPrefixes[key];
-  if (value.toLowerCase().startsWith(prefix.toLowerCase())) {
-    try {
-      return decodeURIComponent(value.slice(prefix.length));
-    } catch {
-      return value.slice(prefix.length);
-    }
-  }
-  return value;
-};
-
-// Convert user-specific input into a complete link only when saving.
-const socialSaveValue = (key: string, input: string): string => {
-  const value = (input || "").trim();
-  if (!value || !isAutoSocial(key)) return value;
-
-  if (/^https?:\/\//i.test(value)) return value;
-
-  if (key === "whatsapp") {
-    const digits = value.replace(/\D/g, "");
-    return digits ? `https://wa.me/${digits}` : "";
-  }
-
-  if (key === "viber") {
-    if (value.startsWith("viber://")) return value;
-
-    const digits = value.replace(/\D/g, "");
-    if (!digits) return "";
-
-    const international = value.startsWith("+")
-      ? `+${digits}`
-      : digits.startsWith("00")
-        ? `+${digits.slice(2)}`
-        : digits.startsWith("0")
-          ? `+359${digits.slice(1)}`
-          : `+${digits}`;
-
-    return `viber://chat?number=${encodeURIComponent(international)}`;
-  }
-
-  const username = value.replace(/^@/, "");
-  return socialPrefixes[key] + encodeURIComponent(username);
-};
-
-/* ======================================================= */
-
 const ProfilePage: React.FC = () => {
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const { user } = useAuth();
+  return user ? <ProfileEditor key={user.id} ownerId={user.id} /> : null;
+};
 
-  const [loading, setLoading] = useState(true);
-
-  const [saving, setSaving] = useState(false);
-
-  const [error, setError] = useState<string | null>(null);
-
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-
-  const [uploadingCover, setUploadingCover] = useState(false);
-
+function ProfileEditor({ ownerId }: { ownerId: number }) {
+  const {
+    editor,
+    loading,
+    loadError,
+    operation,
+    gate,
+    retryLoad,
+    changeField: handleChange,
+    changeMode: handleModeChange,
+    changeSocial: handleSocialChange,
+    save,
+    upload,
+    remove,
+  } = useProfileEditor(ownerId);
   const [dragAvatar, setDragAvatar] = useState(false);
-
   const [dragCover, setDragCover] = useState(false);
-
   const [pendingImage, setPendingImage] = useState<{
     file: File;
-    variant: "avatar" | "cover";
+    variant: ProfileMediaKind;
     imageUrl: string;
   } | null>(null);
   const imagePreviewUrlRef = useRef<string | null>(null);
+  const avatarRef = useRef<HTMLInputElement | null>(null);
+  const coverRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
       const currentUrl = imagePreviewUrlRef.current;
       imagePreviewUrlRef.current = null;
-
       if (currentUrl) URL.revokeObjectURL(currentUrl);
     };
   }, []);
-  const avatarRef = useRef<HTMLInputElement | null>(null);
-  const coverRef = useRef<HTMLInputElement | null>(null);
 
-  const [fullNameLocked, setFullNameLocked] = useState(false);
+  const busy = operation !== null || pendingImage !== null;
+  const saving = operation === "save";
+  const uploadingAvatar = operation === "avatar-upload";
+  const uploadingCover = operation === "cover-upload";
+  const removingAvatar = operation === "avatar-remove";
+  const removingCover = operation === "cover-remove";
 
-  /* ------------------ LOAD PROFILE ------------------ */
-
-  const loadProfile = useCallback((silent = false, signal?: AbortSignal) => {
-    return api
-      .get<
-        Omit<Profile, "mode"> & {
-          mode: Mode | "direct" | null;
-        }
-      >("/profile", { signal })
-      .then((res) => {
-        if (signal?.aborted) return;
-        setError(null);
-        const p = res.data;
-
-        const mode: Mode =
-          p.mode === "direct" ? "exchange" : p.mode || "standard";
-
-        const hasName = !!String(res.data.full_name || "").trim();
-
-        if (hasName) setFullNameLocked(true);
-
-        setProfile({ ...res.data, mode });
-      })
-      .catch((err: unknown) => {
-        if (signal?.aborted) return;
-        console.error("Error loading profile", err);
-
-        setError("Грешка при зареждане на профила.");
-
-        setProfile(null);
-
-        toast.error("Грешка при зареждане на профила.", { id: "profile-load" });
-      })
-      .finally(() => {
-        if (!silent && !signal?.aborted) setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadProfile(false, controller.signal);
-    return () => controller.abort();
-  }, [loadProfile]);
-
-  const handleChange = <K extends keyof Profile>(
-    field: K,
-    value: Profile[K],
-  ) => {
-    if (!profile) return;
-
-    setProfile({ ...profile, [field]: value });
-  };
-
-  const handleModeChange = (next: Mode) => {
-    if (!profile) return;
-
-    const updated: Profile = { ...profile, mode: next };
-
-    if (profile.mode === "jumplink" && next !== "jumplink") {
-      updated.jumplink_url = null;
-    }
-
-    setProfile(updated);
-  };
-
-  const handleSocialChange = (key: string, value: string) => {
-    if (!profile) return;
-
-    setProfile({
-      ...profile,
-
-      social_links: { ...(profile.social_links || {}), [key]: value },
-    });
-  };
-
-  /* ---------------- SAVE BASIC DATA ----------------- */
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!profile) return;
-
-    setSaving(true);
-
-    toast.loading("Записване...", { id: "profile-save" });
-
-    try {
-      const payload: Partial<Profile> = {
-        ...profile,
-        social_links: profile.social_links
-          ? Object.fromEntries(
-              Object.entries(profile.social_links).map(([key, value]) => [
-                key,
-                socialSaveValue(key, value),
-              ]),
-            )
-          : null,
-      };
-
-      await api.put<Profile>("/profile", payload);
-
-      toast.success("Профилът е записан успешно.", { id: "profile-save" });
-
-      await loadProfile(true);
-    } catch (err) {
-      console.error("Error saving profile", err);
-
-      toast.error("Грешка при записване на профила.", { id: "profile-save" });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  /* -------------------- AVATAR ----------------------- */
-
-  const uploadAvatarFile = async (file: File, position?: number) => {
-    setUploadingAvatar(true);
-
-    toast.loading("Качване на аватар...", { id: "avatar-upload" });
-
-    try {
-      const optimizedFile = await optimizeImage(file, "avatar");
-
-      const form = new FormData();
-
-      form.append("avatar", optimizedFile);
-
-      if (typeof position === "number") {
-        form.append("position", String(position));
-      }
-
-      const res = await api.post<UploadResponse>("/profile/avatar", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-
-      if (res.data.profile) setProfile(res.data.profile);
-
-      toast.success("Аватарът е качен.", { id: "avatar-upload" });
-    } catch (e) {
-      console.error(e);
-
-      toast.error(
-        e instanceof Error && !("response" in e)
-          ? e.message
-          : "Неуспешно качване на аватар.",
-        { id: "avatar-upload" },
-      );
-      throw e;
-    } finally {
-      setUploadingAvatar(false);
-    }
-  };
-
-  const openImageEditor = (file: File, variant: "avatar" | "cover") => {
+  const openImageEditor = (file: File, variant: ProfileMediaKind) => {
+    if (gate.isBusy() || imagePreviewUrlRef.current) return;
     try {
       validateImageFile(file);
-
       const imageUrl = URL.createObjectURL(file);
-      const previousUrl = imagePreviewUrlRef.current;
       imagePreviewUrlRef.current = imageUrl;
       setPendingImage({ file, variant, imageUrl });
-
-      if (previousUrl) URL.revokeObjectURL(previousUrl);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Невалидно изображение.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Невалидно изображение.",
+      );
     }
   };
 
   const closeImageEditor = (imageUrl: string) => {
-    if (imagePreviewUrlRef.current !== imageUrl) return;
-
+    if (imagePreviewUrlRef.current !== imageUrl || gate.isBusy()) return;
     imagePreviewUrlRef.current = null;
     URL.revokeObjectURL(imageUrl);
     setPendingImage(null);
   };
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-
-    e.target.value = "";
-
-    if (!file) return;
-
-    openImageEditor(file, "avatar");
+  const handleImageInput = (
+    event: React.ChangeEvent<HTMLInputElement>,
+    variant: ProfileMediaKind,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) openImageEditor(file, variant);
   };
 
-  const removeAvatar = async () => {
-    if (!profile) return;
-
-    toast.loading("Изтриване на аватар...", { id: "avatar-remove" });
-
-    try {
-      const res = await api.delete<UploadResponse>("/profile/avatar");
-
-      if (res.data?.profile) {
-        setProfile(res.data.profile);
-      } else {
-        setProfile({ ...profile, avatar_url: null, avatar_position: null });
-      }
-
-      toast.success("Аватарът е изтрит.", { id: "avatar-remove" });
-    } catch (e) {
-      console.error(e);
-
-      toast.error("Грешка при изтриване на аватар.", { id: "avatar-remove" });
-    }
+  const handleSave = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (imagePreviewUrlRef.current) return;
+    void save();
   };
 
-  /* --------------------- COVER ----------------------- */
-
-  const uploadCoverFile = async (file: File, position = 50) => {
-    setUploadingCover(true);
-
-    toast.loading("Качване на cover снимка...", {
-      id: "cover-upload",
-    });
-
-    try {
-      const optimizedFile = await optimizeImage(file, "cover");
-
-      const form = new FormData();
-
-      form.append("cover", optimizedFile);
-      form.append("position", String(position));
-
-      const res = await api.post<UploadResponse>("/profile/cover", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-
-      if (res.data.profile) setProfile(res.data.profile);
-
-      toast.success("Cover снимката е качена.", {
-        id: "cover-upload",
-      });
-    } catch (e) {
-      console.error(e);
-
-      toast.error(
-        e instanceof Error && !("response" in e)
-          ? e.message
-          : "Неуспешно качване на cover изображение.",
-        { id: "cover-upload" },
-      );
-      throw e;
-    } finally {
-      setUploadingCover(false);
-    }
-  };
-
-  const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) openImageEditor(file, "cover");
-  };
-
-  const removeCover = async () => {
-    if (!profile) return;
-
-    toast.loading("Изтриване на cover...", { id: "cover-remove" });
-
-    try {
-      const res = await api.delete<UploadResponse>("/profile/cover");
-
-      if (res.data?.profile) {
-        setProfile(res.data.profile);
-      } else {
-        setProfile({ ...profile, cover_image_url: null, cover_position: null });
-      }
-
-      toast.success("Cover снимката е изтрита.", { id: "cover-remove" });
-    } catch (e) {
-      console.error(e);
-
-      toast.error("Грешка при изтриване на cover изображение.", {
-        id: "cover-remove",
-      });
-    }
+  const removeImage = (kind: ProfileMediaKind) => {
+    if (!imagePreviewUrlRef.current) void remove(kind);
   };
 
   const prevent = (e: React.SyntheticEvent) => {
@@ -556,15 +207,22 @@ const ProfilePage: React.FC = () => {
     );
   }
 
-  if (error) {
+  if (loadError) {
     return (
-      <div className="min-h-[calc(100vh-80px)] flex items-center justify-center text-red-600">
-        {error}
+      <div className="min-h-[calc(100vh-80px)] flex flex-col gap-3 items-center justify-center text-red-600">
+        <p role="alert">{loadError}</p>
+        <button
+          type="button"
+          className="rounded-xl bg-[#111111] px-4 py-2 text-sm text-white"
+          onClick={retryLoad}
+        >
+          Опитай отново
+        </button>
       </div>
     );
   }
 
-  if (!profile) {
+  if (!editor) {
     return (
       <div className="min-h-[calc(100vh-80px)] flex items-center justify-center text-[#666666]">
         Профилът не е намерен.
@@ -572,6 +230,8 @@ const ProfilePage: React.FC = () => {
     );
   }
 
+  const profile = { ...editor.draft, ...editor.media };
+  const fullNameLocked = profileNameLocked(editor);
   const avatarSrc = resolveAssetUrl(profile.avatar_url);
 
   const coverSrc = resolveAssetUrl(profile.cover_image_url);
@@ -610,8 +270,10 @@ const ProfilePage: React.FC = () => {
             </p>
           </div>
 
-          <span className="rounded-full border border-emerald-300/25 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">
-            Публичен профил
+          <span
+            className={`rounded-full border px-4 py-2 text-xs font-medium ${editor.isPublic ? "border-emerald-300/25 bg-emerald-50 text-emerald-700" : "border-neutral-200 bg-neutral-100 text-neutral-700"}`}
+          >
+            {editor.isPublic ? "Публичен профил" : "Непубличен профил"}
           </span>
         </div>
 
@@ -632,7 +294,7 @@ const ProfilePage: React.FC = () => {
           onDragOver={(e) => {
             prevent(e);
 
-            if (!uploadingCover) setDragCover(true);
+            if (!busy && !gate.isBusy()) setDragCover(true);
           }}
           onDragLeave={(e) => {
             prevent(e);
@@ -644,7 +306,7 @@ const ProfilePage: React.FC = () => {
 
             setDragCover(false);
 
-            if (uploadingCover) return;
+            if (busy || gate.isBusy()) return;
 
             const file = e.dataTransfer.files?.[0];
 
@@ -678,7 +340,7 @@ const ProfilePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => coverRef.current?.click()}
-                  disabled={uploadingCover}
+                  disabled={busy}
                   className="px-3 py-1 text-xs rounded shadow border bg-white text-[#262626] border-slate-300 hover:bg-slate-50 disabled:opacity-60"
                 >
                   {uploadingCover ? "Uploading..." : "Change cover"}
@@ -686,10 +348,11 @@ const ProfilePage: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={removeCover}
+                  onClick={() => removeImage("cover")}
+                  disabled={busy}
                   className="px-3 py-1 text-xs bg-red-600 text-white rounded shadow hover:bg-red-500"
                 >
-                  Remove
+                  {removingCover ? "Removing..." : "Remove"}
                 </button>
               </>
             ) : (
@@ -697,7 +360,7 @@ const ProfilePage: React.FC = () => {
                 type="button"
                 onClick={() => coverRef.current?.click()}
                 className="px-3 py-1 text-xs bg-white text-[#171717] rounded shadow hover:bg-slate-50 disabled:opacity-60"
-                disabled={uploadingCover}
+                disabled={busy}
               >
                 {uploadingCover ? "Uploading..." : "Upload cover"}
               </button>
@@ -716,7 +379,8 @@ const ProfilePage: React.FC = () => {
             className="hidden"
             accept="image/png,image/jpeg,image/webp"
             aria-label="Upload cover image"
-            onChange={handleCoverUpload}
+            disabled={busy}
+            onChange={(event) => handleImageInput(event, "cover")}
           />
         </div>
 
@@ -742,7 +406,7 @@ const ProfilePage: React.FC = () => {
               onDragOver={(e) => {
                 prevent(e);
 
-                if (!uploadingAvatar) setDragAvatar(true);
+                if (!busy && !gate.isBusy()) setDragAvatar(true);
               }}
               onDragLeave={(e) => {
                 prevent(e);
@@ -754,7 +418,7 @@ const ProfilePage: React.FC = () => {
 
                 setDragAvatar(false);
 
-                if (uploadingAvatar) return;
+                if (busy || gate.isBusy()) return;
 
                 const file = e.dataTransfer.files?.[0];
 
@@ -780,7 +444,7 @@ const ProfilePage: React.FC = () => {
                 type="button"
                 onClick={() => avatarRef.current?.click()}
                 className="text-xs font-semibold text-[#111111] hover:text-[#444444] disabled:opacity-60"
-                disabled={uploadingAvatar}
+                disabled={busy}
               >
                 {uploadingAvatar ? "Uploading..." : "Upload avatar"}
               </button>
@@ -788,10 +452,11 @@ const ProfilePage: React.FC = () => {
               {avatarSrc && (
                 <button
                   type="button"
-                  onClick={removeAvatar}
+                  onClick={() => removeImage("avatar")}
+                  disabled={busy}
                   className="mt-2 text-xs text-red-500 hover:text-red-600"
                 >
-                  Remove avatar
+                  {removingAvatar ? "Removing..." : "Remove avatar"}
                 </button>
               )}
 
@@ -811,7 +476,8 @@ const ProfilePage: React.FC = () => {
                 className="hidden"
                 ref={avatarRef}
                 aria-label="Upload avatar image"
-                onChange={handleAvatarUpload}
+                disabled={busy}
+                onChange={(event) => handleImageInput(event, "avatar")}
               />
             </div>
 
@@ -832,7 +498,9 @@ const ProfilePage: React.FC = () => {
                 name="mode"
                 className="w-full rounded-xl border border-[#e5e5e3] bg-[#f7f7f5]/70 px-3 py-2.5 text-sm text-[#171717] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
                 value={profile.mode}
-                onChange={(e) => handleModeChange(e.target.value as Mode)}
+                onChange={(e) =>
+                  handleModeChange(e.target.value as ProfileMode)
+                }
               >
                 <option value="standard">Standard</option>
 
@@ -1098,7 +766,7 @@ const ProfilePage: React.FC = () => {
 
             <div className="flex justify-end border-t border-[#e5e5e3] pt-6">
               <button
-                disabled={saving}
+                disabled={busy}
                 className="rounded-xl bg-[#f3f3f1] px-7 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/10 transition hover:bg-[#333333] disabled:opacity-60"
               >
                 {saving ? "Saving..." : "Save changes"}
@@ -1117,17 +785,16 @@ const ProfilePage: React.FC = () => {
           variant={pendingImage.variant}
           onClose={() => closeImageEditor(pendingImage.imageUrl)}
           onSave={async ({ file, position }) => {
-            if (pendingImage.variant === "avatar") {
-              await uploadAvatarFile(file, position);
-            } else {
-              await uploadCoverFile(file, position);
+            if (imagePreviewUrlRef.current !== pendingImage.imageUrl) {
+              throw new Error("Редакторът вече е затворен.");
             }
+            await upload(pendingImage.variant, file, position);
             closeImageEditor(pendingImage.imageUrl);
           }}
         />
       )}
     </div>
   );
-};
+}
 
 export default ProfilePage;

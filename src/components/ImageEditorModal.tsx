@@ -32,13 +32,16 @@ const ImageEditorModal: React.FC<Props> = ({
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [saving, setSaving] = useState(false);
+  const [ready, setReady] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const croppedAreaRef = useRef<Area | null>(null);
 
   const handleSave = async () => {
-    if (saving || !croppedAreaRef.current) return;
+    if (savingRef.current || !croppedAreaRef.current) return;
 
+    savingRef.current = true;
     setSaving(true);
     setError(null);
 
@@ -58,6 +61,7 @@ const ImageEditorModal: React.FC<Props> = ({
         e instanceof Error ? e.message : "Грешка при обработка на снимката.",
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -66,13 +70,13 @@ const ImageEditorModal: React.FC<Props> = ({
     <Dialog
       open={true}
       onOpenChange={(next) => {
-        if (!next && !saving) onClose();
+        if (!next && !savingRef.current) onClose();
       }}
     >
       <DialogContent
         className="w-[calc(100%-2rem)] max-w-md max-h-[95dvh] overflow-y-auto rounded-2xl border-zinc-200 bg-white text-zinc-950 [&>button:last-child]:hidden"
         onEscapeKeyDown={(event) => {
-          if (saving) event.preventDefault();
+          if (savingRef.current) event.preventDefault();
         }}
         onInteractOutside={(event) => {
           event.preventDefault();
@@ -111,9 +115,12 @@ const ImageEditorModal: React.FC<Props> = ({
               onZoomChange={setZoom}
               onCropComplete={(_, croppedAreaPixels) => {
                 croppedAreaRef.current = croppedAreaPixels;
+                setReady(true);
               }}
               mediaProps={{
                 onError: () => {
+                  croppedAreaRef.current = null;
+                  setReady(false);
                   setError("Изображението не може да бъде прочетено.");
                 },
               }}
@@ -137,7 +144,9 @@ const ImageEditorModal: React.FC<Props> = ({
             type="button"
             variant="outline"
             disabled={saving}
-            onClick={onClose}
+            onClick={() => {
+              if (!savingRef.current) onClose();
+            }}
             className="border-zinc-200 bg-white text-zinc-900 hover:bg-zinc-100"
           >
             Отказ
@@ -145,7 +154,7 @@ const ImageEditorModal: React.FC<Props> = ({
 
           <Button
             type="button"
-            disabled={saving || !imageUrl}
+            disabled={saving || !imageUrl || !ready}
             onClick={handleSave}
             className="bg-zinc-900 text-white hover:bg-zinc-800"
           >
