@@ -1,4 +1,4 @@
-import { useInitialLoad } from "../hooks/useInitialLoad";
+import { usePaginatedResource } from "../hooks/usePaginatedResource";
 import AdminTableState from "../components/admin/AdminTableState";
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import { usePaginatedSearch } from "../hooks/usePaginatedSearch";
@@ -15,7 +15,6 @@ import {
   getRenewalPreview,
   renewAdminSubscription,
   type AdminSubscriptionFilter as Filter,
-  type AdminSubscriptionStatistics as Statistics,
   type AdminSubscriptionProfile as Profile,
   type RenewalPreview,
   type RenewalMonths,
@@ -46,7 +45,6 @@ const AdminSubscriptionsPage: React.FC = () => {
   const { user } = useAuth();
   const canActivate = hasPermission(user, ...adminActions.activateCard);
   const canRenew = hasPermission(user, ...adminActions.renewSubscription);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
 
   const {
     search,
@@ -56,14 +54,7 @@ const AdminSubscriptionsPage: React.FC = () => {
     setPage,
   } = usePaginatedSearch();
 
-  const [lastPage, setLastPage] = useState(1);
-
-  const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
-
-  const [loading, setLoading] = useState(true);
-
-  const [error, setError] = useState("");
 
   const [activation, setActivation] = useState<Profile | null>(null);
   const [activating, setActivating] = useState(false);
@@ -86,46 +77,15 @@ const AdminSubscriptionsPage: React.FC = () => {
 
   const submitting = useRef(false);
 
-  const requestVersion = useRef(0);
-
-  // GET: зареждане на абонаментите
-
-  const loadProfiles = useCallback(
-    async (signal?: AbortSignal) => {
-      const version = ++requestVersion.current;
-
-      setLoading(true);
-
-      setError("");
-
-      try {
-        const result = await getAdminSubscriptions(
-          page,
-          filter,
-          debouncedSearch,
-        );
-
-        if (signal?.aborted || version !== requestVersion.current) return;
-
-        setProfiles(result.data || []);
-
-        setLastPage(result.last_page || 1);
-
-        setStatistics(result.statistics ?? null);
-      } catch (err) {
-        if (signal?.aborted || version !== requestVersion.current) return;
-
-        setError(errorMessage(err, "Възникна грешка при зареждането."));
-      } finally {
-        if (!signal?.aborted && version === requestVersion.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [page, debouncedSearch, filter],
+  const load = useCallback((signal: AbortSignal) =>
+    getAdminSubscriptions(page, filter, debouncedSearch, signal),
+    [page, filter, debouncedSearch]);
+  const { data, loading, error, refresh } = usePaginatedResource(
+    load, page, setPage, "Възникна грешка при зареждането.",
   );
-
-  useInitialLoad(loadProfiles);
+  const profiles = data?.data ?? [];
+  const lastPage = data?.last_page ?? 1;
+  const statistics = data?.statistics ?? null;
 
   const selectedId = canRenew ? selected?.id : undefined;
   useEffect(() => {
@@ -210,7 +170,7 @@ const AdminSubscriptionsPage: React.FC = () => {
 
       pendingKey.current = null;
 
-      await loadProfiles();
+      refresh();
     } catch (err) {
       toast.error(errorMessage(err, "Възникна грешка при подновяването."));
     } finally {
@@ -234,7 +194,7 @@ const AdminSubscriptionsPage: React.FC = () => {
       await activateAdminCardSubscription(activation.activation_card_id);
       toast.success("Абонаментът е активиран успешно.");
       setActivation(null);
-      await loadProfiles();
+      refresh();
     } catch (err) {
       toast.error(errorMessage(err, "Грешка при активиране на абонамента."));
     } finally {
@@ -340,7 +300,7 @@ const AdminSubscriptionsPage: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => void loadProfiles()}
+                      onClick={refresh}
                       className="ml-3 font-semibold underline"
                     >
                       Опитай отново

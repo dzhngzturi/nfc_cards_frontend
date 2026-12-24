@@ -63,11 +63,13 @@ export type AdminOrdersFilters = {
 
 export async function getAdminOrders(
   filters: AdminOrdersFilters = {},
+  signal?: AbortSignal,
 ): Promise<LaravelPage<AdminOrder>> {
   const { data } = await api.get<{
     ok: boolean;
     orders: LaravelPage<AdminOrder>;
   }>("/admin/orders", {
+    signal,
     params: {
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.q?.trim() ? { q: filters.q.trim() } : {}),

@@ -1,5 +1,7 @@
 import { AdminPaginationButton } from "../components/admin/AdminListControls";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
+import { usePaginatedSearch } from "../hooks/usePaginatedSearch";
+import { usePaginatedResource } from "../hooks/usePaginatedResource";
 import { getContactLeads, deleteContactLead, type ContactLead } from "../api/contactLeads";
 import { getApiErrorMessage } from "../api/errors";
 import {
@@ -76,77 +78,36 @@ const internationalPhone = (phone: string) => {
 };
 
 const ContactLeadsPage: React.FC = () => {
-  const [leads, setLeads] = useState<ContactLead[]>([]);
-  const [settledKey, setSettledKey] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [page, setPage] = useState(1);
-  const [lastPage, setLastPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const { search, setSearch, query: debouncedSearch, page, setPage } = usePaginatedSearch();
+  const load = useCallback((signal: AbortSignal) => getContactLeads(page, debouncedSearch, signal),
+    [page, debouncedSearch]);
+  const { data, loading, error, refresh } = usePaginatedResource(
+    load, page, setPage, "Неуспешно зареждане на получените контакти.",
+  );
+  const leads = data?.data ?? [];
+  const lastPage = data?.last_page ?? 1;
+  const total = data?.total;
+
   const [selected, setSelected] = useState<ContactLead | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ContactLead | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
-  const requestId = useRef(0);
-  const requestKey = JSON.stringify([page, debouncedSearch, refreshKey]);
-  const loading = settledKey !== requestKey;
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = search.trim();
-      if (next !== debouncedSearch) {
-        setPage(1);
-        setDebouncedSearch(next);
-      }
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search, debouncedSearch]);
-
-  const fetchLeads = useCallback(() => {
-    const id = ++requestId.current;
-    return getContactLeads(page, debouncedSearch).then((result) => {
-      if (id !== requestId.current) return;
-      setError("");
-      const maxPage = Math.max(1, result.last_page ?? 1);
-      if (page > maxPage) {
-        setPage(maxPage);
-        return;
-      }
-      setLeads(result.data ?? []);
-      setPage(result.current_page ?? page);
-      setLastPage(maxPage);
-      setTotal(result.total ?? 0);
-    }).catch((error: unknown) => {
-      if (id !== requestId.current) return;
-      setLeads([]);
-      setTotal(0);
-      setError(getApiErrorMessage(error, "Неуспешно зареждане на получените контакти."));
-    }).finally(() => {
-      if (id === requestId.current) setSettledKey(requestKey);
-    });
-  }, [page, debouncedSearch, requestKey]);
-
-  useEffect(() => {
-    void fetchLeads();
-    return () => {
-      requestId.current += 1;
-    };
-  }, [fetchLeads, refreshKey]);
+  const deleteInFlight = useRef(false);
 
   const confirmDelete = async () => {
-    if (!deleteTarget || deleting) return;
+    if (!deleteTarget || deleteInFlight.current) return;
+    deleteInFlight.current = true;
     setDeleting(true);
     setDeleteError("");
     try {
       await deleteContactLead(deleteTarget.id);
-      if (selected?.id === deleteTarget.id) setSelected(null);
+      setSelected(current => current?.id === deleteTarget.id ? null : current);
       setDeleteTarget(null);
-      setRefreshKey((n) => n + 1);
+      refresh();
     } catch (error) {
       setDeleteError(getApiErrorMessage(error, "Контактът не беше изтрит. Опитай отново."));
     } finally {
+      deleteInFlight.current = false;
       setDeleting(false);
     }
   };
@@ -212,7 +173,7 @@ const ContactLeadsPage: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => setRefreshKey((n) => n + 1)}
+          onClick={refresh}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-xl border border-[#e5e5e2] bg-white px-4 py-2.5 text-sm font-semibold transition hover:bg-[#f3f3f1] disabled:opacity-50"
         >
@@ -229,7 +190,7 @@ const ContactLeadsPage: React.FC = () => {
             </span>
             <Inbox size={19} className="text-[#888888]" />
           </div>
-          <div className="mt-3 text-3xl font-extrabold">{total}</div>
+          <div className="mt-3 text-3xl font-extrabold">{total ?? "—"}</div>
         </div>
         <div className="rounded-2xl border border-[#e9e9e6] bg-white p-5">
           <div className="flex items-center justify-between">
@@ -238,7 +199,7 @@ const ContactLeadsPage: React.FC = () => {
             </span>
             <CreditCard size={19} className="text-[#888888]" />
           </div>
-          <div className="mt-3 text-3xl font-extrabold">{leads.length}</div>
+          <div className="mt-3 text-3xl font-extrabold">{data ? leads.length : "—"}</div>
         </div>
       </div>
 
@@ -278,7 +239,7 @@ const ContactLeadsPage: React.FC = () => {
           <div className="py-16 text-center text-sm text-[#888888]">
             Зареждане на контактите...
           </div>
-        ) : leads.length === 0 ? (
+        ) : error ? null : leads.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f3f3f1]">
               <Inbox size={25} className="text-[#777777]" />
@@ -390,7 +351,7 @@ const ContactLeadsPage: React.FC = () => {
         )}
         <div className="flex items-center justify-between gap-3 border-t border-[#eeeeeb] px-4 py-4 sm:px-5">
           <span className="text-xs text-[#888888]">
-            Страница {page} от {lastPage}
+            {data ? `Страница ${page} от ${lastPage}` : "—"}
           </span>
           <div className="flex gap-2">
             <AdminPaginationButton
@@ -398,7 +359,7 @@ const ContactLeadsPage: React.FC = () => {
               page={page}
               lastPage={lastPage}
               setPage={setPage}
-              busy={loading}
+              busy={loading || !!error}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#e5e5e2] disabled:opacity-40"
             >
               <ChevronLeft size={17} />
@@ -408,7 +369,7 @@ const ContactLeadsPage: React.FC = () => {
               page={page}
               lastPage={lastPage}
               setPage={setPage}
-              busy={loading}
+              busy={loading || !!error}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#e5e5e2] disabled:opacity-40"
             >
               <ChevronRight size={17} />

@@ -1,18 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type SetStateAction } from "react";
+import { changePage, commitSearch, type SearchPage } from "../features/collections/pagination";
 
-// Commit the search and reset pagination together, after typing stops.
+// Commit the trimmed search and reset pagination atomically, only when it changes.
 export function usePaginatedSearch(delay = 350) {
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
+  const [state, setState] = useState<SearchPage>({ query: "", page: 1 });
+  const setPage = useCallback((next: SetStateAction<number>) => {
+    setState(current => changePage(current, next));
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setQuery(search.trim());
-      setPage(1);
+      setState(current => commitSearch(current, search));
     }, delay);
     return () => window.clearTimeout(timer);
   }, [search, delay]);
 
-  return { search, setSearch, query, page, setPage };
+  return { search, setSearch, query: state.query, page: state.page, setPage };
 }

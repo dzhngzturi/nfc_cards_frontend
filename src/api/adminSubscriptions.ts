@@ -87,11 +87,11 @@ export type RenewalPayload = {
   payment_confirmed: true;
 };
 
-export async function getAdminSubscriptions(page: number, filter: AdminSubscriptionFilter, search: string): Promise<PaginatedResponse> {
+export async function getAdminSubscriptions(page: number, filter: AdminSubscriptionFilter, search: string, signal?: AbortSignal): Promise<PaginatedResponse> {
   const params = new URLSearchParams({ page: String(page) });
   if (filter !== "all") params.set("status", filter);
   if (search) params.set("search", search);
-  const { data } = await api.get<PaginatedResponse>("/admin/subscriptions", { params });
+  const { data } = await api.get<PaginatedResponse>("/admin/subscriptions", { params, signal });
   return data;
 }
 

@@ -4,7 +4,8 @@ import {
   getNotificationCustomerName,
 } from "../utils/adminNotifications";
 import { getApiErrorMessage } from "../api/errors";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePaginatedResource } from "../hooks/usePaginatedResource";
 import { Link } from "react-router-dom";
 import {
   Bell,
@@ -27,95 +28,42 @@ import {
   ADMIN_NOTIFICATIONS_UPDATED,
 } from "../api/adminSubscriptionNotifications";
 
-import type { SubscriptionNotification } from "../api/adminSubscriptionNotifications";
-
 const PER_PAGE = 20;
 
 export default function AdminNotificationsPage() {
-  const [notifications, setNotifications] = useState<
-    SubscriptionNotification[]
-  >([]);
-
   const [page, setPage] = useState(1);
-  const [lastPage, setLastPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [unreadCount, setUnreadCount] = useState(0);
-
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
+  const updateInFlight = useRef(false);
 
-  const refresh = useCallback(() => {
-    setRevision((previous) => previous + 1);
-  }, []);
+  const load = useCallback(async (signal: AbortSignal) => {
+    const [result, count, all] = await Promise.all([
+      getAdminSubscriptionNotifications({ page, per_page: PER_PAGE, unread_only: unreadOnly }, signal),
+      getAdminUnreadNotificationCount(signal),
+      unreadOnly
+        ? getAdminSubscriptionNotifications({ page: 1, per_page: 1 }, signal)
+        : Promise.resolve(null),
+    ]);
+    if (!Number.isSafeInteger(count) || count < 0 ||
+        (all !== null && (!Number.isSafeInteger(all.total) || all.total < 0))) {
+      throw new Error("Сървърът върна невалиден брой известия.");
+    }
+    return { ...result, allTotal: all?.total ?? result.total, count };
+  }, [page, unreadOnly]);
 
-  // Синхронизация на известията между компонентите.
+  const { data, loading, error, refresh } = usePaginatedResource(
+    load, page, setPage, "Неуспешно зареждане на известията.",
+  );
+  const notifications = data?.data ?? [];
+  const lastPage = data?.last_page ?? 1;
+  const total = data?.allTotal;
+  const unreadCount = data?.count ?? 0;
+
+  // API mutations emit this event; refresh always uses current filters.
   useEffect(() => {
     window.addEventListener(ADMIN_NOTIFICATIONS_UPDATED, refresh);
-
-    return () => {
-      window.removeEventListener(ADMIN_NOTIFICATIONS_UPDATED, refresh);
-    };
+    return () => window.removeEventListener(ADMIN_NOTIFICATIONS_UPDATED, refresh);
   }, [refresh]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function load() {
-      setLoading(true);
-      setError("");
-
-      try {
-        const [result, count, all] = await Promise.all([
-          getAdminSubscriptionNotifications(
-            {
-              page,
-              per_page: PER_PAGE,
-              unread_only: unreadOnly,
-            },
-            controller.signal,
-          ),
-
-          getAdminUnreadNotificationCount(controller.signal),
-
-          unreadOnly
-            ? getAdminSubscriptionNotifications(
-                { page: 1, per_page: 1 },
-                controller.signal,
-              )
-            : Promise.resolve(null),
-        ]);
-
-        if (controller.signal.aborted) return;
-
-        if (page > result.last_page) {
-          setPage(Math.max(1, result.last_page));
-          return;
-        }
-
-        setNotifications(result.data);
-        setLastPage(result.last_page);
-        setTotal(all?.total ?? result.total);
-        setUnreadCount(count);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setError(
-            getApiErrorMessage(error, "Неуспешно зареждане на известията."),
-          );
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void load();
-
-    return () => controller.abort();
-  }, [page, unreadOnly, revision]);
 
   const changeFilter = (value: boolean) => {
     setPage(1);
@@ -123,8 +71,9 @@ export default function AdminNotificationsPage() {
   };
 
   const handleMarkAsRead = async (id: number) => {
-    if (updating || loading) return;
+    if (updateInFlight.current || loading || error) return;
 
+    updateInFlight.current = true;
     setUpdating(true);
 
     try {
@@ -136,13 +85,15 @@ export default function AdminNotificationsPage() {
         getApiErrorMessage(error, "Неуспешно маркиране на известието."),
       );
     } finally {
+      updateInFlight.current = false;
       setUpdating(false);
     }
   };
 
   const handleMarkAllAsRead = async () => {
-    if (updating || loading || unreadCount === 0) return;
+    if (updateInFlight.current || loading || error || unreadCount === 0) return;
 
+    updateInFlight.current = true;
     setUpdating(true);
 
     try {
@@ -156,6 +107,7 @@ export default function AdminNotificationsPage() {
         getApiErrorMessage(error, "Неуспешно маркиране на известията."),
       );
     } finally {
+      updateInFlight.current = false;
       setUpdating(false);
     }
   };
@@ -193,7 +145,7 @@ export default function AdminNotificationsPage() {
             <Bell size={20} className="text-[#999]" />
           </div>
 
-          <p className="mt-2 text-3xl font-bold">{total}</p>
+          <p className="mt-2 text-3xl font-bold">{total ?? "—"}</p>
         </div>
 
         <div className="rounded-2xl border border-[#e9e9e6] bg-white p-5">
@@ -207,7 +159,7 @@ export default function AdminNotificationsPage() {
             />
           </div>
 
-          <p className="mt-2 text-3xl font-bold">{unreadCount}</p>
+          <p className="mt-2 text-3xl font-bold">{data ? unreadCount : "—"}</p>
         </div>
       </div>
 
@@ -239,7 +191,7 @@ export default function AdminNotificationsPage() {
                   : "bg-[#f4f4f2] text-[#666] hover:text-[#111]"
               }`}
             >
-              Непрочетени ({unreadCount})
+              Непрочетени ({data ? unreadCount : "—"})
             </button>
           </div>
 

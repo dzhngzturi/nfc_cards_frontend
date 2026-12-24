@@ -2,16 +2,13 @@ import { AdminPaginationButton } from "../components/admin/AdminListControls";
 import { formatPrice } from "../utils/formatPrice";
 import { formatOrderDate as formatDate } from "../utils/formatDate";
 import { usePaginatedSearch } from "../hooks/usePaginatedSearch";
-import { getApiErrorMessage } from "../api/errors";
-import { useEffect, useState } from "react";
+import { usePaginatedResource } from "../hooks/usePaginatedResource";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { ClipboardList, Loader2, RefreshCw, Search } from "lucide-react";
-import toast from "react-hot-toast";
 import {
   getAdminOrders,
   ORDER_STATUS_LABELS,
-  type AdminOrder,
-  type LaravelPage,
   type OrderStatus,
 } from "../api/adminOrders";
 
@@ -20,46 +17,12 @@ const statuses = Object.entries(ORDER_STATUS_LABELS) as [OrderStatus, string][];
 export default function AdminOrdersPage() {
   const { search, setSearch, query, page, setPage } = usePaginatedSearch();
   const [status, setStatus] = useState<OrderStatus | "">("");
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [result, setResult] = useState<LaravelPage<AdminOrder> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const requestKey = JSON.stringify([query, status, page, refreshKey]);
-
-  const [previousRequestKey, setPreviousRequestKey] = useState(requestKey);
-
-  if (previousRequestKey !== requestKey) {
-    setPreviousRequestKey(requestKey);
-    setLoading(true);
-    setError(null);
-  }
-
-  useEffect(() => {
-    let active = true;
-
-    void getAdminOrders({ q: query, status, page, per_page: 20 })
-      .then((orders) => {
-        if (active) setResult(orders);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        const message = getApiErrorMessage(
-          err,
-          "Неуспешно зареждане на поръчките.",
-        );
-        setError(message);
-        setResult(null);
-        toast.error(message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [query, status, page, refreshKey]);
+  const load = useCallback((signal: AbortSignal) =>
+    getAdminOrders({ q: query, status, page, per_page: 20 }, signal),
+    [query, status, page]);
+  const { data: result, loading, error, refresh } = usePaginatedResource(
+    load, page, setPage, "Неуспешно зареждане на поръчките.",
+  );
 
   const orders = result?.data ?? [];
 
@@ -79,7 +42,7 @@ export default function AdminOrdersPage() {
         </div>
         <button
           type="button"
-          onClick={() => setRefreshKey((key) => key + 1)}
+          onClick={refresh}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-xl border border-[#ddd] bg-white px-4 py-3 text-sm font-semibold hover:bg-[#f4f4f2] disabled:opacity-50"
         >
