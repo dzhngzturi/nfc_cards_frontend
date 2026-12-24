@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from "react";
+import type React from "react";
 import PageLoader from "../../components/PageLoader";
-import { getPublicSections, type SiteSection } from "../../api/siteContent";
+import { usePublicSiteSections } from "../../hooks/usePublicSiteSections";
+import { contentFor, cmsText } from "../../features/publicSite/sections";
+import PublicSiteSections from "../../components/PublicSiteSections";
+import PublicSiteStatus from "../../components/PublicSiteStatus";
 import QrMenuDemoSection from "../../features/qr-menu/components/QrMenuDemoSection";
 import QrMenuAdminSection from "../../features/qr-menu/components/QrMenuAdminSection";
 import ContactSection from "../../features/home/components/ContactSection";
@@ -124,94 +127,26 @@ const PhonePreview: React.FC = () => (
   </div>
 );
 
-const textValue = (
-  content: Record<string, unknown>,
-  key: string,
-  fallback: string,
-) => (typeof content[key] === "string" ? (content[key] as string) : fallback);
-
 const QrMenuPage: React.FC = () => {
-  const [sections, setSections] = useState<SiteSection[]>([]);
-  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
-  const [retryCount, setRetryCount] = useState(0);
+  const { state, retry } = usePublicSiteSections("qr-menu");
+  if (state.status === "loading") return <PageLoader />;
+  if (state.status === "error") return <PublicSiteStatus retry={retry} />;
 
-  useEffect(() => {
-    let active = true;
-
-    getPublicSections("qr-menu")
-      .then((data) => {
-        if (!active) return;
-        if (!Array.isArray(data) || data.length === 0) {
-          setLoadState("error");
-          return;
-        }
-        setSections(data);
-        setLoadState("ready");
-      })
-      .catch(() => {
-        if (active) setLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [retryCount]);
-
-  if (loadState === "loading") {
-    return <PageLoader />;
-  }
-
-  if (loadState === "error") {
-    return (
-      <div
-        role="alert"
-        className="flex min-h-[65vh] flex-col items-center justify-center gap-5 bg-[#0b0e0c] px-5 text-center text-white"
-        style={{ fontFamily: '"Red Hat Text", system-ui, sans-serif' }}
-      >
-        <h1 className="text-2xl font-extrabold">
-          Съдържанието временно не е достъпно.
-        </h1>
-        <p className="max-w-md text-sm text-white/65">
-          Не успяхме да заредим страницата. Опитай отново.
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            setLoadState("loading");
-            setRetryCount((count) => count + 1);
-          }}
-          className="rounded-full bg-[#35d47b] px-6 py-3 text-sm font-bold text-[#07140c]"
-        >
-          Опитай отново
-        </button>
-      </div>
-    );
-  }
-
-  const section = (key: string) => sections.find((item) => item.key === key);
-  const content = (key: string): Record<string, unknown> =>
-    section(key)?.content ?? {};
-  const visible = (key: string) =>
-    !section(key) || section(key)?.is_active !== false;
+  const sections = state.sections;
+  const content = (key: string) => contentFor(sections, key);
   const txt = (key: string, field: string, fallback: string) =>
-    textValue(content(key), field, fallback);
+    cmsText(content(key), field, fallback);
   const benefitsData = Array.isArray(content("qr_menu_benefits").items)
     ? (content("qr_menu_benefits").items as Record<string, unknown>[]).map(
         (item, index) => ({
           icon: benefits[index % benefits.length].icon,
-          title: textValue(item, "title", ""),
-          text: textValue(item, "text", ""),
+          title: cmsText(item, "title", ""),
+          text: cmsText(item, "text", ""),
         }),
       )
     : benefits;
-  return (
-    <div
-      className="overflow-hidden bg-white text-[#171717]"
-      style={{ fontFamily: '"Red Hat Text", system-ui, sans-serif' }}
-    >
-      {/* Hero — premium product presentation */}
-      {visible("qr_menu_hero") && (
+  const renderers: Record<string, () => React.ReactNode> = {
+    qr_menu_hero: () => (
         <section
           data-cms-section="qr_menu_hero"
           className="relative isolate overflow-hidden bg-[#0b0e0c] text-white"
@@ -295,15 +230,13 @@ const QrMenuPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("qr_menu_demo") && (
+    ),
+    qr_menu_demo: () => (
         <div data-cms-section="qr_menu_demo">
           <QrMenuDemoSection content={content("qr_menu_demo")} />
         </div>
-      )}
-
-      {visible("qr_menu_benefits") && (
+    ),
+    qr_menu_benefits: () => (
         <section
           data-cms-section="qr_menu_benefits"
           id="menu-benefits"
@@ -338,15 +271,13 @@ const QrMenuPage: React.FC = () => {
             ))}
           </div>
         </section>
-      )}
-
-      {visible("qr_menu_admin") && (
+    ),
+    qr_menu_admin: () => (
         <div data-cms-section="qr_menu_admin">
           <QrMenuAdminSection content={content("qr_menu_admin")} />
         </div>
-      )}
-
-      {visible("qr_menu_steps") && (
+    ),
+    qr_menu_steps: () => (
         <section
           data-cms-section="qr_menu_steps"
           className="mx-auto max-w-[1240px] px-5 py-20 sm:px-8 lg:py-28"
@@ -364,10 +295,10 @@ const QrMenuPage: React.FC = () => {
               ? (
                   content("qr_menu_steps").items as Record<string, unknown>[]
                 ).map((item, index) => ({
-                  n: textValue(item, "n", String(index + 1).padStart(2, "0")),
+                  n: cmsText(item, "n", String(index + 1).padStart(2, "0")),
                   icon: [UtensilsCrossed, QrCode, Sparkles][index % 3],
-                  t: textValue(item, "t", ""),
-                  d: textValue(item, "d", ""),
+                  t: cmsText(item, "t", ""),
+                  d: cmsText(item, "d", ""),
                 }))
               : [
                   {
@@ -403,9 +334,8 @@ const QrMenuPage: React.FC = () => {
             ))}
           </div>
         </section>
-      )}
-
-      {visible("qr_menu_cta") && (
+    ),
+    qr_menu_cta: () => (
         <section
           data-cms-section="qr_menu_cta"
           className="bg-[#101813] px-5 py-20 text-white sm:px-8 lg:py-28"
@@ -445,9 +375,9 @@ const QrMenuPage: React.FC = () => {
                 ? (
                     content("qr_menu_cta").items as Record<string, unknown>[]
                   ).map((item, index) => [
-                    textValue(item, "n", String(index + 1).padStart(2, "0")),
-                    textValue(item, "title", ""),
-                    textValue(item, "text", ""),
+                    cmsText(item, "n", String(index + 1).padStart(2, "0")),
+                    cmsText(item, "title", ""),
+                    cmsText(item, "text", ""),
                   ])
                 : [
                     ["01", "Сканиране", "QR кодът отваря менюто в браузъра."],
@@ -481,16 +411,24 @@ const QrMenuPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-      {visible("qr_menu_contact") && (
+    ),
+    qr_menu_contact: () => (
         <div
           data-cms-section="qr_menu_contact"
           id="qr-menu-contact"
           className="scroll-mt-24"
         >
-          <ContactSection />
+          <ContactSection content={content("qr_menu_contact")} />
         </div>
-      )}
+    ),
+  };
+
+  return (
+    <div
+      className="overflow-hidden bg-white text-[#171717]"
+      style={{ fontFamily: '"Red Hat Text", system-ui, sans-serif' }}
+    >
+      <PublicSiteSections sections={sections} renderers={renderers} />
     </div>
   );
 };

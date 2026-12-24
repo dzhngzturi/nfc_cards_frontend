@@ -52,8 +52,8 @@ function assertSectionId(id: number) {
 
 export async function getPublicSections(
   pageKey: SitePageKey = "home",
-): Promise<SiteSection[]> {
-  const { data } = await api.get<SiteSection[]>(
+): Promise<unknown> {
+  const { data } = await api.get<unknown>(
     "/public/site-sections",
     sectionUrl(pageKey),
   );
@@ -162,7 +162,7 @@ export async function uploadSiteImage(
 ): Promise<string> {
   const optimizedFile = await optimizeImage(file, "site");
   if (optimizedFile.type !== "image/webp" || optimizedFile.size <= 0 ||
-      optimizedFile.size > IMAGE_OPTIMIZATION_CONFIG.maxUploadBytes) {
+    optimizedFile.size > IMAGE_OPTIMIZATION_CONFIG.maxUploadBytes) {
     throw new SiteEditorError("Изображението трябва да е WebP с размер до 5 MB.");
   }
 

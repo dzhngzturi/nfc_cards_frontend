@@ -1,5 +1,10 @@
-import React, { useEffect, useState } from "react";
-import { getPublicSections, type SiteSection } from "../api/siteContent";
+import type React from "react";
+import { usePublicSiteSections } from "../hooks/usePublicSiteSections";
+import {
+  hasPublicSection,
+  type PublicSiteSection,
+} from "../features/publicSite/sections";
+import PublicSiteStatus from "../components/PublicSiteStatus";
 import { useProducts } from "../hooks/useProducts";
 
 import PageLoader from "../components/PageLoader";
@@ -18,7 +23,7 @@ import FaqSection from "../components/FaqSection";
 import FinalCtaSection from "../features/home/components/FinalCtaSection";
 
 type SectionProps = {
-  content?: SiteSection["content"];
+  content?: PublicSiteSection["content"];
 };
 
 const components: Record<string, React.ComponentType<SectionProps>> = {
@@ -33,15 +38,8 @@ const components: Record<string, React.ComponentType<SectionProps>> = {
   final_cta: FinalCtaSection,
 };
 
-type LoadState =
-  | { status: "loading" }
-  | { status: "success"; sections: SiteSection[] }
-  | { status: "error" };
-
 export default function HomePage() {
-  const [state, setState] = useState<LoadState>({
-    status: "loading",
-  });
+  const { state, retry } = usePublicSiteSections("home");
 
   const {
     products,
@@ -49,41 +47,14 @@ export default function HomePage() {
     error: productsError,
   } = useProducts();
 
-  useEffect(() => {
-    let alive = true;
-
-    getPublicSections()
-      .then((data) => {
-        if (!alive) return;
-
-        if (!Array.isArray(data)) {
-          setState({ status: "error" });
-          return;
-        }
-
-        setState({
-          status: "success",
-          sections: [...data].sort((a, b) => a.position - b.position),
-        });
-      })
-      .catch((error) => {
-        if (!alive) return;
-
-        console.error("CMS loading error:", error);
-        setState({ status: "error" });
-      });
-
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  function renderSection(section: SiteSection) {
+  function renderSection(section: PublicSiteSection) {
     const key = section.key;
 
     if (key === "hero") return null;
 
-    const Component = components[key];
+    const Component = Object.hasOwn(components, key)
+      ? components[key]
+      : undefined;
 
     if (!Component && key !== "highlights" && key !== "home_catalog") {
       return null;
@@ -91,7 +62,7 @@ export default function HomePage() {
 
     return (
       <section
-        key={`${key}-${section.id}`}
+        key={key}
         data-cms-section={key}
         className={
           key === "faq" || key === "final_cta"
@@ -129,35 +100,16 @@ export default function HomePage() {
           <HeroSection />
         </section>
 
-        <div className="mx-auto max-w-7xl px-5 py-16 text-center">
-          <h2 className="text-xl font-bold">
-            Съдържанието временно не е достъпно
-          </h2>
-
-          <p className="mt-3 text-sm text-gray-500">
-            Моля, опитай отново след малко.
-          </p>
-
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="mt-6 rounded-full bg-black px-6 py-3 text-sm font-semibold text-white"
-          >
-            Опитай отново
-          </button>
-        </div>
+        <PublicSiteStatus retry={retry} />
       </div>
     );
   }
 
   if (
     state.status === "loading" ||
-    (state.sections.some((section) => section.key === "home_catalog") &&
-      productsLoading)
+    (hasPublicSection(state.sections, "home_catalog") && productsLoading)
   )
     return <PageLoader />;
-
-  const heroSection = state.sections.find((section) => section.key === "hero");
 
   return (
     <div
@@ -167,7 +119,7 @@ export default function HomePage() {
       }}
     >
       <section data-cms-section="hero">
-        <HeroSection content={heroSection?.content ?? {}} />
+        <HeroSection />
       </section>
 
       {state.sections.map(renderSection)}

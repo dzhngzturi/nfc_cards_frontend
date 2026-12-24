@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 
 import { useProducts } from "../../hooks/useProducts";
 import PageLoader from "../../components/PageLoader";
 
-import { getPublicSections, type SiteSection } from "../../api/siteContent";
+import { usePublicSiteSections } from "../../hooks/usePublicSiteSections";
+import { contentFor, hasPublicSection, cmsText } from "../../features/publicSite/sections";
+import PublicSiteSections from "../../components/PublicSiteSections";
+import PublicSiteStatus from "../../components/PublicSiteStatus";
 
 import { Link } from "react-router-dom";
 
@@ -110,9 +113,6 @@ const faqs = [
 
 type CmsContent = Record<string, unknown>;
 
-const cmsText = (content: CmsContent, key: string, fallback: string) =>
-  typeof content[key] === "string" ? (content[key] as string) : fallback;
-
 const cmsArray = <T,>(content: CmsContent, key: string, fallback: T[]): T[] =>
   Array.isArray(content[key]) ? (content[key] as T[]) : fallback;
 
@@ -128,35 +128,9 @@ const QrCardPage: React.FC = () => {
     error: catalogError,
   } = useProducts();
 
-  const [cms, setCms] = useState<SiteSection[] | null>(null);
-  const [cmsLoading, setCmsLoading] = useState(true);
-  const [cmsError, setCmsError] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    getPublicSections("qr-digitalcard")
-      .then((sections) => {
-        if (active) {
-          if (Array.isArray(sections)) setCms(sections);
-          else setCmsError(true);
-        }
-      })
-      .catch(() => {
-        if (active) setCmsError(true);
-      })
-      .finally(() => {
-        if (active) setCmsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const section = (key: string): CmsContent =>
-    cms?.find((entry) => entry.key === key)?.content ?? {};
-
-  const visible = (key: string) =>
-    cmsError || !cms?.length ? true : cms.some((entry) => entry.key === key);
+  const { state, retry } = usePublicSiteSections("qr-digitalcard");
+  const sections = state.status === "success" ? state.sections : [];
+  const section = (key: string) => contentFor(sections, key);
 
   const hero = section("qr_card_hero");
 
@@ -176,16 +150,13 @@ const QrCardPage: React.FC = () => {
 
   const cta = section("qr_card_cta");
 
-  if (cmsLoading || (visible("qr_card_catalog") && catalogLoading)) {
+  if (state.status === "loading" || (hasPublicSection(sections, "qr_card_catalog") && catalogLoading)) {
     return <PageLoader />;
   }
+  if (state.status === "error") return <PublicSiteStatus retry={retry} />;
 
-  return (
-    <main
-      className="overflow-hidden bg-[#f8faf6] text-[#111713]"
-      style={{ fontFamily: '"Red Hat Text", sans-serif' }}
-    >
-      {visible("qr_card_hero") && (
+  const renderers: Record<string, () => React.ReactNode> = {
+    qr_card_hero: () => (
         <section
           data-cms-section="qr_card_hero"
           className="relative isolate overflow-hidden bg-[#f8faf6]"
@@ -308,9 +279,8 @@ const QrCardPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("qr_card_strip") && (
+    ),
+    qr_card_strip: () => (
         <section
           data-cms-section="qr_card_strip"
           className="border-y border-[#e4eae2] bg-white py-7"
@@ -335,9 +305,8 @@ const QrCardPage: React.FC = () => {
             </span>
           </div>
         </section>
-      )}
-
-      {visible("qr_card_benefits") && (
+    ),
+    qr_card_benefits: () => (
         <section
           data-cms-section="qr_card_benefits"
           className="mx-auto max-w-7xl px-5 py-24 md:px-10 lg:py-32"
@@ -399,9 +368,8 @@ const QrCardPage: React.FC = () => {
             })}
           </div>
         </section>
-      )}
-
-      {visible("qr_card_steps") && (
+    ),
+    qr_card_steps: () => (
         <section
           data-cms-section="qr_card_steps"
           id="how-it-works"
@@ -502,9 +470,8 @@ const QrCardPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("qr_card_examples") && (
+    ),
+    qr_card_examples: () => (
         <section
           data-cms-section="qr_card_examples"
           id="card-products"
@@ -574,9 +541,8 @@ const QrCardPage: React.FC = () => {
             )}
           </p>
         </section>
-      )}
-
-      {visible("qr_card_catalog") && (
+    ),
+    qr_card_catalog: () => (
         <section
           data-cms-section="qr_card_catalog"
           id="real-card-products"
@@ -669,9 +635,8 @@ const QrCardPage: React.FC = () => {
             )}
           </div>
         </section>
-      )}
-
-      {visible("qr_card_profile") && (
+    ),
+    qr_card_profile: () => (
         <section data-cms-section="qr_card_profile" className="bg-white py-24">
           <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 md:px-10 lg:grid-cols-2">
             <div>
@@ -721,9 +686,8 @@ const QrCardPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("qr_card_faq") && (
+    ),
+    qr_card_faq: () => (
         <section
           data-cms-section="qr_card_faq"
           className="mx-auto max-w-4xl px-5 py-24 md:px-10"
@@ -762,9 +726,8 @@ const QrCardPage: React.FC = () => {
             ))}
           </div>
         </section>
-      )}
-
-      {visible("qr_card_cta") && (
+    ),
+    qr_card_cta: () => (
         <section data-cms-section="qr_card_cta" className="px-5 pb-20 md:px-10">
           <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-8 overflow-hidden rounded-[2rem] bg-[#a4e6ae] p-9 md:flex-row md:items-center md:p-16">
             <div>
@@ -792,7 +755,15 @@ const QrCardPage: React.FC = () => {
             </Link>
           </div>
         </section>
-      )}
+    ),
+  };
+
+  return (
+    <main
+      className="overflow-hidden bg-[#f8faf6] text-[#111713]"
+      style={{ fontFamily: '"Red Hat Text", sans-serif' }}
+    >
+      <PublicSiteSections sections={sections} renderers={renderers} />
     </main>
   );
 };

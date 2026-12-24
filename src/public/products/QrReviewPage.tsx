@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { getPublicSections, type SiteSection } from "../../api/siteContent";
+import { usePublicSiteSections } from "../../hooks/usePublicSiteSections";
+import { contentFor, hasPublicSection, cmsText } from "../../features/publicSite/sections";
+import PublicSiteSections from "../../components/PublicSiteSections";
+import PublicSiteStatus from "../../components/PublicSiteStatus";
 import { Link } from "react-router-dom";
 import PageLoader from "../../components/PageLoader";
 import { resolveAssetUrl } from "../../utils/assetUrl";
@@ -63,27 +66,11 @@ const Stars = ({ size = 19 }: { size?: number }) => (
 );
 
 const QrReviewPage: React.FC = () => {
-  const [cms, setCms] = useState<SiteSection[]>([]);
-  const [cmsLoading, setCmsLoading] = useState(true);
+  const { state, retry } = usePublicSiteSections("google-reviews");
+  const sections = state.status === "success" ? state.sections : [];
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    getPublicSections("google-reviews")
-      .then((data) => {
-        if (active) setCms(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        if (active) setCms([]);
-      })
-      .finally(() => {
-        if (active) setCmsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
   useEffect(() => {
     let active = true;
 
@@ -103,31 +90,21 @@ const QrReviewPage: React.FC = () => {
     };
   }, []);
 
-  const section = (key: string) => cms?.find((x) => x.key === key);
-
-  const content = (key: string): Record<string, unknown> =>
-    section(key)?.content ?? {};
-  const txt = (key: string, field: string, fallback: string) => {
-    const value = content(key)[field];
-    return typeof value === "string" ? value : fallback;
-  };
-  const visible = (key: string) => section(key)?.is_active !== false;
+  const content = (key: string) => contentFor(sections, key);
+  const txt = (key: string, field: string, fallback: string) =>
+    cmsText(content(key), field, fallback);
 
   const list = <T,>(key: string, fallback: T[]): T[] => {
     const value = content(key).items;
     return Array.isArray(value) ? (value as T[]) : fallback;
   };
-  if (cmsLoading || (visible("review_gallery") && productsLoading)) {
+  if (state.status === "loading" || (hasPublicSection(sections, "review_gallery") && productsLoading)) {
     return <PageLoader />;
   }
+  if (state.status === "error") return <PublicSiteStatus retry={retry} />;
 
-  return (
-    <main
-      className="overflow-hidden bg-white text-[#151915]"
-      style={{ fontFamily: '"Red Hat Text", sans-serif' }}
-    >
-      {/* HERO: airy product-led composition */}
-      {visible("review_hero") && (
+  const renderers: Record<string, () => React.ReactNode> = {
+    review_hero: () => (
         <section
           data-cms-section="review_hero"
           className="relative overflow-hidden bg-[#f4f6f1]"
@@ -209,10 +186,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {/* Trust strip - benefits, not fabricated statistics */}
-      {visible("review_strip") && (
+    ),
+    review_strip: () => (
         <section
           data-cms-section="review_strip"
           className="border-b border-neutral-100 bg-white"
@@ -238,10 +213,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {/* Editorial feature split */}
-      {visible("review_demo") && (
+    ),
+    review_demo: () => (
         <section
           data-cms-section="review_demo"
           className="mx-auto grid max-w-[1320px] items-center gap-12 px-5 py-20 sm:px-8 lg:grid-cols-2 lg:gap-20 lg:py-28"
@@ -323,9 +296,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("review_benefits") && (
+    ),
+    review_benefits: () => (
         <section
           data-cms-section="review_benefits"
           className="bg-[#f7f9f5] py-20 lg:py-28"
@@ -369,9 +341,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("review_steps") && (
+    ),
+    review_steps: () => (
         <section
           data-cms-section="review_steps"
           id="how-it-works"
@@ -416,9 +387,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("review_trust") && (
+    ),
+    review_trust: () => (
         <section
           data-cms-section="review_trust"
           className="mx-auto grid max-w-[1320px] items-center gap-12 px-5 py-20 sm:px-8 lg:grid-cols-2 lg:gap-20 lg:py-28"
@@ -472,10 +442,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {/* Dynamic products from the public catalog API. */}
-      {visible("review_gallery") && (
+    ),
+    review_gallery: () => (
         <section
           data-cms-section="review_gallery"
           id="review-showcase"
@@ -580,9 +548,8 @@ const QrReviewPage: React.FC = () => {
             </div>
           </div>
         </section>
-      )}
-
-      {visible("review_cta") && (
+    ),
+    review_cta: () => (
         <section data-cms-section="review_cta" className="px-5 py-20 sm:px-8">
           <div className="mx-auto flex max-w-[1320px] flex-col items-start justify-between gap-8 rounded-[32px] bg-[#a9e69b] p-9 sm:p-14 lg:flex-row lg:items-center">
             <div>
@@ -617,7 +584,15 @@ const QrReviewPage: React.FC = () => {
             гарантира определен брой или рейтинг.
           </p>
         </section>
-      )}
+    ),
+  };
+
+  return (
+    <main
+      className="overflow-hidden bg-white text-[#151915]"
+      style={{ fontFamily: '"Red Hat Text", sans-serif' }}
+    >
+      <PublicSiteSections sections={sections} renderers={renderers} />
     </main>
   );
 };
