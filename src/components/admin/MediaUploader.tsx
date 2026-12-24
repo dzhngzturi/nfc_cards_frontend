@@ -1,9 +1,10 @@
 import { resolveAssetUrl } from "@/utils/assetUrl";
-import { useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { getApiValidationErrorMessage } from "../../api/errors";
 import { uploadSiteImage } from "../../api/siteContent";
 import { validateImageFile } from "@/utils/imageOptimization";
+import { SiteUploadContext } from "../../features/siteEditor/uploadContext";
 
 type MediaUploaderProps = {
   value?: string | null;
@@ -17,11 +18,23 @@ export default function MediaUploader({
   label = "Снимка",
 }: MediaUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const scope = useContext(SiteUploadContext);
+  const lifecycle = useRef({ mounted: false, running: false });
+  useEffect(() => {
+    const state = lifecycle.current;
+    state.mounted = true;
+    return () => {
+      state.mounted = false;
+    };
+  }, []);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
   async function handleFile(file?: File) {
-    if (!file) return;
+    const state = lifecycle.current;
+    if (!file || state.running || !state.mounted) return;
+    if (scope && !scope.beginUpload()) return;
+    state.running = true;
 
     setError("");
     setUploading(true);
@@ -31,23 +44,23 @@ export default function MediaUploader({
 
       const url = await uploadSiteImage(file);
 
-      onChange(url);
+      if (state.mounted && (!scope || scope.isMounted())) onChange(url);
     } catch (err) {
-      console.error(err);
-
-      setError(
-        err instanceof Error && !("response" in err)
-          ? err.message
-          : getApiValidationErrorMessage(
-              err,
-              "Грешка при качването на снимката.",
-            ),
-      );
+      if (state.mounted)
+        setError(
+          err instanceof Error && !("response" in err)
+            ? err.message
+            : getApiValidationErrorMessage(
+                err,
+                "Грешка при качването на снимката.",
+              ),
+        );
     } finally {
-      setUploading(false);
-
-      if (inputRef.current) {
-        inputRef.current.value = "";
+      state.running = false;
+      scope?.finishUpload();
+      if (state.mounted) {
+        setUploading(false);
+        if (inputRef.current) inputRef.current.value = "";
       }
     }
   }
