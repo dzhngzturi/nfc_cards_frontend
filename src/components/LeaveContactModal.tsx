@@ -1,4 +1,5 @@
 import React from "react";
+import { buildLeadPayload, LEAD_LIMITS, type PublicLead } from "../features/publicCard/state";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -13,13 +14,7 @@ import {
 interface LeaveContactModalProps {
   open: boolean;
   onClose: () => void;
-  onSubmit: (data: {
-    name: string;
-    phone: string;
-    email: string;
-    message: string;
-    consent: boolean;
-  }) => Promise<void>;
+  onSubmit: (data: PublicLead) => Promise<void>;
 }
 
 const inputClass =
@@ -37,6 +32,7 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
   const [consent, setConsent] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const submittingRef = React.useRef(false);
 
   const nameRef = React.useRef<HTMLInputElement | null>(null);
   const phoneRef = React.useRef<HTMLInputElement | null>(null);
@@ -56,34 +52,21 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (submitting) return;
-
-    if (!name.trim()) {
-      setError("Моля, въведете вашето име.");
+    if (submittingRef.current) return;
+    const lead = { name, phone, email, message, consent };
+    try {
+      buildLeadPayload(lead);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Невалидни данни.");
       return;
     }
 
-    if (phone.replace(/\D/g, "").length < 7) {
-      setError("Моля, въведете валиден телефонен номер.");
-      return;
-    }
-
-    if (!consent) {
-      setError("Необходимо е съгласие за обработка на личните данни.");
-      return;
-    }
-
+    submittingRef.current = true;
     setError(null);
     setSubmitting(true);
 
     try {
-      await onSubmit({
-        name: name.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        message: message.trim(),
-        consent,
-      });
+      await onSubmit(lead);
 
       setName("");
       setPhone("");
@@ -103,13 +86,14 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
 
       setError(message);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const canSubmit =
     name.trim().length > 0 &&
-    phone.replace(/\D/g, "").length >= 7 &&
+    phone.trim().length > 0 &&
     consent &&
     !submitting;
 
@@ -206,6 +190,7 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
                     ref={nameRef}
                     className={inputClass}
                     value={name}
+                    maxLength={LEAD_LIMITS.name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Вашето име"
                     disabled={submitting}
@@ -234,9 +219,8 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
                     autoComplete="tel"
                     className={inputClass}
                     value={phone}
-                    onChange={(e) =>
-                      setPhone(e.target.value.replace(/[^\d+()\s.-]/g, ""))
-                    }
+                    maxLength={LEAD_LIMITS.phone}
+                    onChange={(e) => setPhone(e.target.value)}
                     placeholder="+359 88 123 4567"
                     disabled={submitting}
                     enterKeyHint="next"
@@ -265,6 +249,7 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
                     autoComplete="email"
                     className={inputClass}
                     value={email}
+                    maxLength={LEAD_LIMITS.email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="example@email.com"
                     disabled={submitting}
@@ -295,6 +280,7 @@ const LeaveContactModal: React.FC<LeaveContactModalProps> = ({
                     ref={messageRef}
                     className={`${inputClass} min-h-[90px] resize-y py-3.5`}
                     value={message}
+                    maxLength={LEAD_LIMITS.message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Кратко съобщение..."
                     disabled={submitting}

@@ -4,7 +4,10 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { useParams } from "react-router-dom";
 
-import api from "../api/client";
+import { getPublicCard, isUnavailableCard, submitPublicLead } from "../api/publicCards";
+import { dialNumber, mailtoHref, safeWebUrl, hasSocialLinks } from "../features/publicCard/links";
+import { cardVisibility, isPublicCardUid, type PublicCardResponse, type PublicLead } from "../features/publicCard/state";
+import { buildVCard } from "../features/publicCard/vcard";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 
 import LeaveContactModal from "../components/LeaveContactModal";
@@ -28,78 +31,6 @@ import {
 } from "lucide-react";
 
 import { trackCardEvent } from "../utils/track";
-
-type SocialLinksMap = {
-  linkedin?: string;
-
-  instagram?: string;
-
-  facebook?: string;
-
-  twitter?: string;
-
-  tiktok?: string;
-
-  [key: string]: string | undefined;
-};
-
-type Mode = "standard" | "exchange" | "connect" | "jumplink";
-
-type PublicProfile = {
-  full_name: string;
-
-  job_title: string | null;
-
-  company: string | null;
-
-  phone: string | null;
-
-  email: string | null;
-
-  website: string | null;
-
-  bio: string | null;
-
-  social_links: SocialLinksMap | null;
-
-  mode?: Mode | "direct"; // legacy safety
-
-  jumplink_url?: string | null;
-
-  avatar_url?: string | null;
-
-  cover_image_url?: string | null;
-
-  avatar_position?: number | null; // 0–100
-
-  cover_position?: number | null; // 0–100
-};
-
-type PublicCard = {
-  uid: string;
-
-  label?: string | null;
-
-  status?: string | null;
-};
-
-type PublicCardResponse = {
-  card?: PublicCard;
-
-  profile: PublicProfile | null;
-};
-
-
-const normalizeUrl = (raw: string) => {
-  const trimmed = (raw || "").trim();
-
-  if (!trimmed) return "";
-
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://"))
-    return trimmed;
-
-  return `https://${trimmed}`;
-};
 
 /**
 
@@ -165,9 +96,12 @@ const PublicCardPage: React.FC = () => {
 const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
   const [data, setData] = useState<PublicCardResponse | null>(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isPublicCardUid(uid));
 
-  const [notFound, setNotFound] = useState(false);
+  const [notFound, setNotFound] = useState(!isPublicCardUid(uid));
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const leadRequest = useRef<AbortController | null>(null);
 
   const [coverFailed, setCoverFailed] = useState(false);
 
@@ -183,15 +117,7 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
 
   const qrWrapperRef = useRef<HTMLDivElement | null>(null);
 
-  // Заключваме режима от първото зареждане (да не “пада” на standard)
-
-  const [initialMode, setInitialMode] = useState<Mode>("standard");
-
-  // Jumplink prompt (само при клик)
-
   const [showJumplinkPrompt, setShowJumplinkPrompt] = useState(false);
-
-  const [jumplinkUrl, setJumplinkUrl] = useState<string | null>(null);
 
   // ✅ LOCK BODY SCROLL при overlays
 
@@ -208,79 +134,56 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
   };
 
   useEffect(() => {
-    if (!uid) return;
-
-    let active = true;
+    if (!isPublicCardUid(uid)) return;
     const controller = new AbortController();
-
-    api
-      .get<PublicCardResponse>(`/public/cards/${uid}`, {
-        signal: controller.signal,
+    getPublicCard(uid, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setData(result);
+        if (result.profile.mode === "exchange") setIsModalOpen(true);
+        void trackCardEvent(result.card.uid, "view");
       })
-      .then((res) => {
-        if (!active) return;
-        const p = res.data.profile;
-        const mode: Mode =
-          p?.mode === "direct" ? "exchange" : p?.mode || "standard";
-
-        setInitialMode(mode);
-        setJumplinkUrl(
-          mode === "jumplink" && p?.jumplink_url
-            ? normalizeUrl(p.jumplink_url)
-            : null,
-        );
-        setData(res.data);
-        if (mode === "exchange" && res.data.card && p) {
-          setIsModalOpen(true);
-        }
-        trackCardEvent(uid, "view");
-      })
-      .catch(() => {
-        if (active) setNotFound(true);
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setNotFound(isUnavailableCard(error));
+        setLoadError(!isUnavailableCard(error));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
+    return () => controller.abort();
+  }, [uid, attempt]);
 
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [uid]);
+  useEffect(() => () => {
+    leadRequest.current?.abort();
+  }, []);
 
-  const profileUrl = uid
-    ? `${window.location.origin}/card/${uid}`
+  const profileUrl = isPublicCardUid(uid)
+    ? `${window.location.origin}/card/${encodeURIComponent(uid)}`
     : window.location.href;
 
-  const handleLeaveContactSubmit = async (
-    lead: Parameters<
-      React.ComponentProps<typeof LeaveContactModal>["onSubmit"]
-    >[0],
-  ) => {
-    if (!uid) return;
-
+  const handleLeaveContactSubmit = async (lead: PublicLead) => {
+    if (!isPublicCardUid(uid) || !data || leadRequest.current) {
+      throw new Error("Не може да бъде изпратен контакт в момента.");
+    }
+    const controller = new AbortController();
+    leadRequest.current = controller;
     try {
-      await api.post(`/public/cards/${uid}/lead`, {
-        name: lead.name,
-
-        phone: lead.phone,
-
-        email: lead.email || null,
-
-        message: lead.message || null,
-      });
-
+      await submitPublicLead(uid, lead, controller.signal);
+      if (controller.signal.aborted) throw new Error("Заявката е прекратена.");
       setExchangeUnlocked(true);
-
       setIsModalOpen(false);
-
       setShowThankYou(true);
-
       track("exchange_unlocked");
-    } catch {
-      alert("Грешка при запазване на контакта.");
-
-      throw "Грешка при запазване на контакта.";
+    } catch (error) {
+      if (isUnavailableCard(error)) {
+        setIsModalOpen(false);
+        setNotFound(true);
+        setData(null);
+      }
+      throw new Error("Грешка при запазване на контакта. Опитайте отново.");
+    } finally {
+      if (leadRequest.current === controller) leadRequest.current = null;
     }
   };
 
@@ -322,14 +225,29 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
     );
   }
 
-  if (notFound || !data || !data.card) {
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="max-w-md w-full text-center px-6">
+          <div className="text-2xl font-semibold text-slate-100 mb-3">Временно не може да се зареди визитката</div>
+          <p role="alert" className="text-sm text-slate-400 mb-5">Провери връзката си и опитай отново.</p>
+          <button type="button" className="rounded-xl bg-white px-5 py-3 font-semibold text-slate-900" onClick={() => {
+            setLoadError(false);
+            setLoading(true);
+            setAttempt(value => value + 1);
+          }}>Опитай отново</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !data) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
         <div className="max-w-md w-full text-center px-6">
           <div className="text-2xl font-semibold text-slate-100 mb-3">
             Визитката не е достъпна
           </div>
-
           <p className="text-sm text-slate-400">
             Тази NFC/QR карта не е активна или не може да бъде намерена.
           </p>
@@ -338,39 +256,14 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
     );
   }
 
-  if (!data.profile) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="max-w-md w-full text-center px-6">
-          <div className="text-2xl font-semibold text-slate-100 mb-3">
-            Няма намерен профил
-          </div>
-
-          <p className="text-sm text-slate-400 mb-2">
-            Тази карта е валидна, но все още няма попълнен профил.
-          </p>
-
-          <p className="text-xs text-slate-500">
-            UID: <span className="font-mono">{data.card.uid}</span>
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   const { card, profile } = data;
 
-  const mode = initialMode;
-
-  const isConnect = mode === "connect";
-
-  const isExchange = mode === "exchange";
-
-  const isJumplink = mode === "jumplink";
-
-  const isStandard = mode === "standard";
-
-  const exchangeLocked = isExchange && !exchangeUnlocked;
+  const visibility = cardVisibility(profile.mode, exchangeUnlocked);
+  const { exchangeLocked, qr: isConnect, jumplink: isJumplink } = visibility;
+  const jumplinkUrl = profile.jumplink_url;
+  const phone = dialNumber(profile.phone);
+  const emailHref = mailtoHref(profile.email);
+  const websiteHref = safeWebUrl(profile.website);
 
   const avatarSrc = resolveAssetUrl(profile.avatar_url);
 
@@ -384,64 +277,14 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
 
   const socials = profile.social_links || {};
 
-  const openLink = (url?: string | null) => {
-    if (!url) return;
-
-    window.open(normalizeUrl(url), "_blank");
-  };
-
-  // ✅ vCard: TITLE + ORG + N за iOS
-
   const saveContact = () => {
-    const fullName = (profile.full_name || "").trim();
-
-    const company = (profile.company || "").trim();
-
-    const parts = fullName.split(/\s+/).filter(Boolean);
-
-    const firstName = parts.slice(0, -1).join(" ") || parts[0] || "";
-
-    const lastName = parts.length > 1 ? parts[parts.length - 1] : "";
-
-    const lines: string[] = [
-      "BEGIN:VCARD",
-
-      "VERSION:3.0",
-
-      `N:${lastName};${firstName};;;`,
-
-      `FN:${fullName || company || "Contact"}`,
-
-      company ? `ORG:${company}` : "",
-
-      profile.job_title ? `TITLE:${profile.job_title}` : "",
-
-      profile.phone ? `TEL;TYPE=CELL:${profile.phone}` : "",
-
-      profile.email ? `EMAIL;TYPE=INTERNET:${profile.email}` : "",
-
-      profile.website ? `URL:${normalizeUrl(profile.website)}` : "",
-
-      profile.bio ? `NOTE:${profile.bio.replace(/\n/g, "\\\n")}` : "",
-
-      "END:VCARD",
-    ].filter(Boolean);
-
-    const blob = new Blob([lines.join("\r\n")], {
-      type: "text/vcard;charset=utf-8",
-    });
-
-    const url = URL.createObjectURL(blob);
-
+    const { content, filename } = buildVCard(profile, card.uid);
+    const url = URL.createObjectURL(new Blob([content], { type: "text/vcard;charset=utf-8" }));
     const a = document.createElement("a");
-
     a.href = url;
-
-    a.download = `${fullName || company || card.uid}.vcf`;
-
+    a.download = filename;
     a.click();
-
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   /**
@@ -644,9 +487,7 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
             )}
           </section>
 
-          {!exchangeLocked &&
-            !isJumplink &&
-            Object.values(socials).some(Boolean) && (
+          {visibility.social && hasSocialLinks(socials) && (
               <section className="mt-6">
                 <h2 className="mb-4 text-[17px] font-extrabold tracking-tight">
                   Социални мрежи
@@ -685,9 +526,10 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
                     setShowJumplinkPrompt(true);
                   }
                 }}
-                className="col-span-2 flex items-center justify-center gap-2 rounded-2xl bg-[#1d3928] px-4 py-4 text-sm font-bold text-white"
+                disabled={!jumplinkUrl}
+                className="col-span-2 flex items-center justify-center gap-2 rounded-2xl bg-[#1d3928] px-4 py-4 text-sm font-bold text-white disabled:opacity-50"
               >
-                Отвори връзката <ArrowUpRight size={18} />
+                {jumplinkUrl ? "Отвори връзката" : "Връзката не е достъпна"} <ArrowUpRight size={18} />
               </button>
             ) : exchangeLocked ? (
               <button
@@ -713,9 +555,9 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
                   <Download size={18} /> Запази контакт
                 </button>
 
-                {profile.phone && (
+                {phone && (
                   <a
-                    href={`tel:${profile.phone}`}
+                    href={`tel:${phone}`}
                     onClick={() => track("click_call")}
                     className="flex items-center justify-center gap-2 rounded-2xl border border-[#dce8de] bg-[#f6faf6] px-3 py-3.5 text-sm font-bold text-[#285139]"
                   >
@@ -723,9 +565,9 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
                   </a>
                 )}
 
-                {profile.email && (
+                {emailHref && (
                   <a
-                    href={`mailto:${profile.email}`}
+                    href={emailHref}
                     onClick={() => track("click_email")}
                     className="flex items-center justify-center gap-2 rounded-2xl border border-[#dce8de] bg-[#f6faf6] px-3 py-3.5 text-sm font-bold text-[#285139]"
                   >
@@ -751,17 +593,17 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
             </section>
           )}
 
-          {(isStandard || (isExchange && !exchangeLocked)) &&
-            (profile.phone || profile.email || profile.website) && (
+          {visibility.contacts &&
+            (phone || emailHref || websiteHref) && (
               <section className="mt-10">
                 <h2 className="mb-4 text-[17px] font-extrabold tracking-tight">
                   Контакти
                 </h2>
 
                 <div className="overflow-hidden rounded-[24px] border border-[#e7ede6] shadow-[0_5px_24px_rgba(20,50,25,0.035)]">
-                  {profile.phone && (
+                  {phone && (
                     <a
-                      href={`tel:${profile.phone}`}
+                      href={`tel:${phone}`}
                       onClick={() => track("click_call")}
                       className="flex items-center gap-4 border-b border-[#edf1eb] p-4 hover:bg-[#f8faf7]"
                     >
@@ -783,9 +625,9 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
                     </a>
                   )}
 
-                  {profile.email && (
+                  {emailHref && (
                     <a
-                      href={`mailto:${profile.email}`}
+                      href={emailHref}
                       onClick={() => track("click_email")}
                       className="flex items-center gap-4 border-b border-[#edf1eb] p-4 hover:bg-[#f8faf7]"
                     >
@@ -807,12 +649,12 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
                     </a>
                   )}
 
-                  {profile.website && (
+                  {websiteHref && (
                     <button
                       onClick={() => {
                         track("click_website");
 
-                        openLink(profile.website);
+                        window.open(websiteHref, "_blank", "noopener,noreferrer");
                       }}
                       className="flex w-full items-center gap-4 p-4 text-left hover:bg-[#f8faf7]"
                     >
@@ -837,7 +679,7 @@ const PublicCardContent: React.FC<{ uid?: string }> = ({ uid }) => {
               </section>
             )}
 
-          {!isConnect && !isJumplink && !exchangeLocked && (
+          {visibility.contacts && (
             <button
               onClick={() => {
                 track("click_leave_contact");

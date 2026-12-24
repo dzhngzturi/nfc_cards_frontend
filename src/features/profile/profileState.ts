@@ -1,4 +1,5 @@
 import { socialSaveValue } from "./socialDraft";
+import { safeWebUrl, emailAddress } from "../publicCard/links";
 
 export const PROFILE_MODES = ["standard", "exchange", "connect", "jumplink"] as const;
 export type ProfileMode = typeof PROFILE_MODES[number];
@@ -172,10 +173,7 @@ function checkLength(value: string | null, max: number | null, name: string) {
 
 function validateHttpUrl(value: string | null, name: string) {
   if (!value) return;
-  try {
-    const url = new URL(value);
-    if (!/^https?:\/\//i.test(value) || !["http:", "https:"].includes(url.protocol) || /\s/.test(value) || !url.hostname) throw new Error();
-  } catch {
+  if (!safeWebUrl(value, false)) {
     throw new ProfileValidationError(`Въведи валиден http:// или https:// адрес за „${name}“.`);
   }
 }
@@ -201,7 +199,7 @@ export function buildProfileUpdate(state: ProfileEditorState): ProfileUpdate {
     const value = trimNullable(draft[field]);
     if (value === trimNullable(baseline[field])) continue;
     checkLength(value, TEXT_LIMITS[field], field);
-    if (field === "email" && value && !/^[^\s@]+@[^\s@]+$/.test(value)) {
+    if (field === "email" && value && !emailAddress(value)) {
       throw new ProfileValidationError("Въведи валиден имейл адрес.");
     }
     if (field === "website") validateHttpUrl(value, "Уебсайт");
@@ -219,7 +217,13 @@ export function buildProfileUpdate(state: ProfileEditorState): ProfileUpdate {
     const existing = baseline.social_links ?? {};
     const links = Object.entries(draft.social_links ?? {}).map(([key, value]) => {
       // Preserve unrelated legacy links exactly; convert only edited inputs.
-      const converted = value === existing[key] ? value : socialSaveValue(key, value);
+      let converted: string;
+      checkLength(value, 500, key);
+      try {
+        converted = value === existing[key] ? value : socialSaveValue(key, value);
+      } catch {
+        throw new ProfileValidationError(`Въведи валидна връзка за „${key}“.`);
+      }
       checkLength(converted, 500, key);
       return [key, converted] as const;
     });

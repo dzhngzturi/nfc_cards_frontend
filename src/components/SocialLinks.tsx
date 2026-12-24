@@ -12,104 +12,11 @@ import {
 } from "react-icons/fa";
 import { SiRevolut } from "react-icons/si";
 import { trackCardEvent } from "../utils/track";
-
-type SocialPlatform =
-  | "linkedin"
-  | "instagram"
-  | "facebook"
-  | "twitter"
-  | "tiktok"
-  | "whatsapp"
-  | "viber"
-  | "telegram"
-  | "snapchat"
-  | "revolut";
+import { resolveSocialUrl, type SocialPlatform } from "../features/publicCard/links";
 
 type SocialLinksProps = {
   uid?: string;
-  links: Partial<Record<SocialPlatform, string>> & {
-    [key: string]: string | undefined;
-  };
-};
-
-const normalizeUrl = (raw?: string) => {
-  const value = (raw || "").trim();
-
-  if (!value) return "";
-
-  if (/^https?:\/\//i.test(value)) {
-    return value;
-  }
-
-  return `https://${value}`;
-};
-
-const normalizePhone = (raw: string) => {
-  const value = raw.trim();
-
-  if (!value) return "";
-
-  const digits = value.replace(/\D/g, "");
-
-  if (!digits) return "";
-
-  if (value.startsWith("+")) {
-    return `+${digits}`;
-  }
-
-  if (digits.startsWith("00")) {
-    return `+${digits.slice(2)}`;
-  }
-
-  if (digits.startsWith("0")) {
-    return `+359${digits.slice(1)}`;
-  }
-
-  return `+${digits}`;
-};
-
-const resolveSocialUrl = (platform: SocialPlatform, raw?: string) => {
-  const value = (raw || "").trim();
-
-  if (!value) return "";
-
-  if (platform === "viber") {
-    if (/^viber:\/\/chat\?number=/i.test(value)) {
-      return value;
-    }
-
-    const number = normalizePhone(value);
-
-    return number ? `viber://chat?number=${encodeURIComponent(number)}` : "";
-  }
-
-  if (/^https?:\/\//i.test(value)) {
-    return value;
-  }
-
-  switch (platform) {
-    case "whatsapp": {
-      const number = normalizePhone(value).replace(/\D/g, "");
-
-      return number ? `https://wa.me/${number}` : "";
-    }
-
-    case "telegram":
-      return `https://t.me/${encodeURIComponent(value.replace(/^@/, ""))}`;
-
-    case "snapchat":
-      return `https://www.snapchat.com/add/${encodeURIComponent(
-        value.replace(/^@/, ""),
-      )}`;
-
-    case "revolut":
-      return `https://revolut.me/${encodeURIComponent(
-        value.replace(/^@/, ""),
-      )}`;
-
-    default:
-      return normalizeUrl(value);
-  }
+  links: Record<string, string | undefined>;
 };
 
 const socialItems = [
@@ -186,7 +93,7 @@ const SocialLinks: React.FC<SocialLinksProps> = ({ uid, links }) => {
       trackCardEvent(uid, `click_social_${platform}`);
     }
 
-    if (platform === "viber") {
+    if (href.startsWith("viber://chat?number=")) {
       window.location.assign(href);
       return;
     }
@@ -199,7 +106,7 @@ const SocialLinks: React.FC<SocialLinksProps> = ({ uid, links }) => {
       {socialItems.map(({ key, label, Icon, className }) => {
         const value = links?.[key];
 
-        if (!value?.trim()) return null;
+        if (!resolveSocialUrl(key, value)) return null;
 
         return (
           <button

@@ -4,15 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../context/auth";
 import { useProfileEditor } from "../hooks/useProfileEditor";
-import {
-  profileNameLocked,
-  type ProfileMode,
-  type ProfileMediaKind,
-} from "../features/profile/profileState";
-import {
-  isAutoSocial,
-  socialDisplayValue,
-} from "../features/profile/socialDraft";
+import { profileNameLocked, type ProfileMode, type ProfileMediaKind } from "../features/profile/profileState";
+import { isAutoSocial, socialInputValue } from "../features/profile/socialDraft";
 import { resolveAssetUrl } from "@/utils/assetUrl";
 
 import ImageEditorModal from "../components/ImageEditorModal";
@@ -112,18 +105,9 @@ const ProfilePage: React.FC = () => {
 
 function ProfileEditor({ ownerId }: { ownerId: number }) {
   const {
-    editor,
-    loading,
-    loadError,
-    operation,
-    gate,
-    retryLoad,
-    changeField: handleChange,
-    changeMode: handleModeChange,
-    changeSocial: handleSocialChange,
-    save,
-    upload,
-    remove,
+    editor, loading, loadError, operation, gate, retryLoad,
+    changeField: handleChange, changeMode: handleModeChange, changeSocial: handleSocialChange,
+    save, upload, remove,
   } = useProfileEditor(ownerId);
   const [dragAvatar, setDragAvatar] = useState(false);
   const [dragCover, setDragCover] = useState(false);
@@ -159,9 +143,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
       imagePreviewUrlRef.current = imageUrl;
       setPendingImage({ file, variant, imageUrl });
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Невалидно изображение.",
-      );
+      toast.error(error instanceof Error ? error.message : "Невалидно изображение.");
     }
   };
 
@@ -172,10 +154,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
     setPendingImage(null);
   };
 
-  const handleImageInput = (
-    event: React.ChangeEvent<HTMLInputElement>,
-    variant: ProfileMediaKind,
-  ) => {
+  const handleImageInput = (event: React.ChangeEvent<HTMLInputElement>, variant: ProfileMediaKind) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (file) openImageEditor(file, variant);
@@ -211,13 +190,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
     return (
       <div className="min-h-[calc(100vh-80px)] flex flex-col gap-3 items-center justify-center text-red-600">
         <p role="alert">{loadError}</p>
-        <button
-          type="button"
-          className="rounded-xl bg-[#111111] px-4 py-2 text-sm text-white"
-          onClick={retryLoad}
-        >
-          Опитай отново
-        </button>
+        <button type="button" className="rounded-xl bg-[#111111] px-4 py-2 text-sm text-white" onClick={retryLoad}>Опитай отново</button>
       </div>
     );
   }
@@ -270,9 +243,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
             </p>
           </div>
 
-          <span
-            className={`rounded-full border px-4 py-2 text-xs font-medium ${editor.isPublic ? "border-emerald-300/25 bg-emerald-50 text-emerald-700" : "border-neutral-200 bg-neutral-100 text-neutral-700"}`}
-          >
+          <span className={`rounded-full border px-4 py-2 text-xs font-medium ${editor.isPublic ? "border-emerald-300/25 bg-emerald-50 text-emerald-700" : "border-neutral-200 bg-neutral-100 text-neutral-700"}`}>
             {editor.isPublic ? "Публичен профил" : "Непубличен профил"}
           </span>
         </div>
@@ -498,9 +469,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
                 name="mode"
                 className="w-full rounded-xl border border-[#e5e5e3] bg-[#f7f7f5]/70 px-3 py-2.5 text-sm text-[#171717] focus:outline-none focus:ring-2 focus:ring-[#111111]/15"
                 value={profile.mode}
-                onChange={(e) =>
-                  handleModeChange(e.target.value as ProfileMode)
-                }
+                onChange={(e) => handleModeChange(e.target.value as ProfileMode)}
               >
                 <option value="standard">Standard</option>
 
@@ -721,7 +690,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
                       <input
                         id={inputId}
                         name={`social_links.${s}`}
-                        type={isAutoSocial(s) ? "text" : "url"}
+                        type="text"
                         inputMode={
                           s === "whatsapp" || s === "viber"
                             ? "tel"
@@ -738,7 +707,7 @@ function ProfileEditor({ ownerId }: { ownerId: number }) {
                               ? "Потребителско име"
                               : s
                         }
-                        value={socialDisplayValue(s, socials[s] || "")}
+                        value={socialInputValue(s, socials[s] || "", editor.baseline.social_links?.[s] || "")}
                         onChange={(e) => handleSocialChange(s, e.target.value)}
                       />
                     </div>
